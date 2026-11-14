@@ -7,19 +7,34 @@ from PIL import Image
 
 
 def obtener_contorno_cancha(frame):
-    """Aproximar parquet en tomas abiertas, sin aplicar una ROI fija."""
+    """Aproxima el área de juego a partir de la madera y las líneas visibles."""
     alto, ancho = frame.shape[:2]
-    mini = cv2.resize(frame, (320, max(1, round(alto * 320 / ancho))))
+    escala = 480.0 / ancho
+    mini = cv2.resize(frame, (480, max(1, round(alto * escala))))
+    h, w = mini.shape[:2]
     hsv = cv2.cvtColor(mini, cv2.COLOR_BGR2HSV)
-    mascara = cv2.inRange(hsv, np.array([8, 20, 75]), np.array([40, 180, 255]))
-    mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    # En este partido el parquet es anaranjado. Excluir saturaciones/brillos
+    # extremos reduce la captura de publicidad, tribunas y zonas rojas.
+    madera = cv2.inRange(hsv, np.array([5, 28, 65]), np.array([38, 205, 250]))
+    roi = np.zeros_like(madera)
+    roi[int(h*.30):int(h*.88), :] = 255
+    madera = cv2.bitwise_and(madera, roi)
+    madera = cv2.morphologyEx(madera, cv2.MORPH_CLOSE,
+                              cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(9,9)))
+    contornos, _ = cv2.findContours(madera, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contornos:
         return None
-    mayor = max(contornos, key=cv2.contourArea)
-    if cv2.contourArea(mayor) < mini.shape[0] * mini.shape[1] * .15:
+    c = max(contornos, key=cv2.contourArea)
+    area = cv2.contourArea(c)
+    if area < h*w*.08:
         return None
-    return cv2.convexHull(mayor).astype(np.float32) * (ancho / 320)
+    # El mayor componente a veces tiene entrantes por jugadores y publicidad.
+    # Tomar su envolvente convexa y el rectángulo rotado da cuatro vértices
+    # estables, aunque representa una aproximación al área visible de parquet.
+    hull = cv2.convexHull(c)
+    rect = cv2.minAreaRect(hull)
+    puntos = cv2.boxPoints(rect).astype(np.float32) / escala
+    return puntos.reshape(-1, 1, 2)
 
 
 def clasificar_uniforme_azul_blanco(camiseta, devolver_confianza=False, shorts=None):

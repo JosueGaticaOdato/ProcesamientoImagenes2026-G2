@@ -92,7 +92,7 @@ COLORES = [
 # ==========================================
 
 # Muestra los bordes de la cancha detectados en el video de salida.
-DEBUG_BORDES_CANCHA = False
+DEBUG_BORDES_CANCHA = True
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # Evitar competencia entre los pools de OpenCV y PyTorch durante la inferencia.
@@ -357,6 +357,8 @@ def aprender_equipos(cap, fps):
         if not ret:
             break
 
+        # En primeros planos el parquet/paneles ocupan casi todo el cuadro y
+        # no representan el perímetro. No intentar delimitar cancha allí.
         cancha = contorno_cancha(frame)
         resultados = yolo.predict(
             frame,
@@ -949,6 +951,7 @@ def procesar_video():
     print('Reidentificacion OSNet x0.25:', 'activa' if reidentificador else 'desactivada')
     diagnostico = []
     trayectorias = []
+    cancha_estable = None
     carpeta_diagnostico = Path(SALIDA).with_suffix('')
     carpeta_diagnostico.mkdir(parents=True, exist_ok=True)
 
@@ -1000,8 +1003,22 @@ def procesar_video():
         if plano_cercano != plano_cercano_anterior:
             seguimiento.cambio_de_plano()
             movimiento_camara = MovimientoCamara()
+            cancha_estable = None
         plano_cercano_anterior = plano_cercano
-        cancha = contorno_cancha(frame)
+        cancha = None if plano_cercano else contorno_cancha(frame)
+        if cancha is not None and not plano_cercano:
+            propuesta = cancha.reshape(4, 2).astype(np.float32)
+            if cancha_estable is None:
+                cancha_estable = propuesta
+            else:
+                # Ignorar saltos incompatibles con el movimiento normal de cámara;
+                # en los demás casos amortiguar el ruido frame a frame.
+                salto = float(np.mean(np.linalg.norm(propuesta - cancha_estable, axis=1)))
+                if salto < ancho * .08:
+                    cancha_estable = .82 * cancha_estable + .18 * propuesta
+            cancha = cancha_estable.reshape(-1, 1, 2)
+        elif plano_cercano:
+            cancha = None
         if DEBUG_BORDES_CANCHA and cancha is not None and len(cancha) >= 3:
             cancha_dibujo = np.round(cancha).astype(np.int32)
             cv2.polylines(
