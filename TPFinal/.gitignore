@@ -1,0 +1,19 @@
+/resultados_web/
+/diagnostico_tracking*/
+/prueba_extendida/
+/prueba_sin_dorsal*/
+/prueba_8_sin_dorsal_solape/
+/main_prototipo.py
+
+# Videos de entrada y exportaciones locales.
+*.mp4
+*.m4v
+*.avi
+*.mov
+*.mkv
+*.webm
+*.ts
+
+# Pesos descargables que se preparan localmente.
+/version2/yolo11s.pt
+/version2/sam2.1_t.pt

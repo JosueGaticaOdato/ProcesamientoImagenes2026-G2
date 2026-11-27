@@ -14,6 +14,8 @@ __pycache__/
 *.mkv
 *.npz
 *.csv
+!evaluacion/azul_16_giro.csv
+!evaluacion/blanco_8_cruce.csv
 *.jpg
 *.png
 # Los pesos locales de YOLO y OSNet sí forman parte de esta versión.

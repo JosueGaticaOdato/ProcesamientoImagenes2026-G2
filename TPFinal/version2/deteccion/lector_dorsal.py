@@ -1,0 +1,46 @@
+"""Lectura de los dígitos visibles en el recorte del torso con EasyOCR."""
+import warnings
+
+import cv2
+import numpy as np
+
+
+class LectorDorsal:
+    """Limita la detección y lectura de texto a dorsales de uno o dos dígitos."""
+
+    def __init__(self, gpu=False, activo=True):
+        self.reader = None
+        if activo:
+            try:
+                import easyocr
+                self.reader = easyocr.Reader(['en'], gpu=gpu)
+            except (ImportError, OSError, RuntimeError) as error:
+                warnings.warn(f'OCR desactivado: {error}. Instalar easyocr para leer dorsales.')
+
+    @staticmethod
+    def filtrar_lecturas(resultados, altura_imagen):
+        candidatos = []
+        for poligono, texto, confianza in resultados:
+            puntos = np.asarray(poligono)
+            proporcion_alto = np.ptp(puntos[:, 1]) / altura_imagen
+            if texto.isdigit() and 1 <= len(texto) <= 2 and confianza >= .85 and proporcion_alto >= .20:
+                candidatos.append(texto)
+        # Varios numeros en la region no constituyen una lectura fiable.
+        return candidatos[0] if len(candidatos) == 1 else None
+
+    def leer(self, torso):
+        if self.reader is None or torso is None or torso.shape[1] < 18 or torso.shape[0] < 24:
+            return None
+        ampliado = cv2.resize(torso, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        resultados = self.reader.readtext(ampliado, allowlist='0123456789', detail=1,
+                                          paragraph=False, canvas_size=512)
+        return self.filtrar_lecturas(resultados, ampliado.shape[0])
+
+    def leer_busqueda(self, torso):
+        """Segunda lectura sobre la camiseta central, donde el dorsal frontal ocupa menos píxeles."""
+        numero = self.leer(torso)
+        if numero is not None:
+            return numero
+        alto, ancho = torso.shape[:2]
+        return self.leer(torso[round(.10 * alto):round(.78 * alto),
+                               round(.08 * ancho):round(.92 * ancho)])

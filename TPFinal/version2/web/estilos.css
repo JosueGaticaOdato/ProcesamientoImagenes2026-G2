@@ -1,0 +1,188 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #f1f4f5;
+  background: #0b1013;
+  --superficie: #141c21;
+  --superficie-alta: #1a242b;
+  --linea: #304048;
+  --atenuado: #a6b5bc;
+  --verde: #c6fa71;
+  --oscuro: #172415;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 90% 7%, #2338216b, transparent 34rem),
+    radial-gradient(ellipse at 10% 0%, #20363f80, transparent 40rem), #0b1013;
+}
+.envoltura { width: min(1330px, calc(100% - 72px)); margin-inline: auto; }
+.barra {
+  background: #0d1519;
+  border-bottom: 1px solid #33434a;
+}
+.marca { display: flex; align-items: center; gap: 12px; height: 66px; font-weight: 600; color: #d6e1e5; }
+.marca strong { color: #f7faf9; font-weight: 800; }
+.marca-icono {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+  color: #18281d;
+  background: var(--verde);
+}
+.marca-icono i { width: 20px; height: 20px; border-radius: 50%; border: 1.6px solid currentColor; }
+.marca-icono i::before, .marca-icono i::after { content: ""; position: absolute; inset: 8px 16px; border-left: 1.5px solid currentColor; transform: rotate(42deg); }
+.marca-icono i::after { transform: rotate(-48deg); }
+.sesion { margin-left: auto; color: #c3d0d1; font-size: .78rem; letter-spacing: .015em; border: 1px solid #354648; border-radius: 100px; padding: 6px 11px; }
+.sesion i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: var(--verde); border-radius: 50%; }
+main { padding-block: 46px 48px; }
+.encabezado { padding: 5px 0 8px 21px; border-left: 3px solid var(--verde); margin-bottom: 28px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(2.05rem, 5.2vw, 3.85rem); font-weight: 760; letter-spacing: -.065em; line-height: 1.04; }
+.encabezado p { margin-top: 11px; color: var(--atenuado); font-size: .98rem; }
+h2 { font-size: 1.14rem; font-weight: 700; letter-spacing: -.023em; }
+h3 { font-size: 1rem; }
+.estudio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(295px, 340px); gap: 20px; align-items: start; }
+.tarjeta {
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  border-radius: 17px;
+  box-shadow: 0 12px 36px #0004;
+}
+.visor { overflow: hidden; }
+.cabecera-tarjeta { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 18px; }
+.visor-heading { min-width: 0; }
+#archivo-visible { color: var(--atenuado); font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#archivo-visible:not(:empty) { margin-top: 4px; }
+.pantalla {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  aspect-ratio: 16/9;
+  background: #080d10;
+  color: var(--atenuado);
+  border-block: 1px solid #27343b;
+}
+.cuadro { position: relative; max-width: 100%; max-height: 100%; display: grid; place-items: center; }
+.cuadro img { display: block; max-width: 100%; max-height: min(62vh, 600px); cursor: crosshair; }
+.cuadro img:focus-visible { outline: 2px solid var(--verde); outline-offset: -2px; }
+.pantalla video { width: 100%; height: 100%; max-height: min(62vh, 600px); }
+#avance-imagen { display: block; max-width: 100%; max-height: min(62vh, 600px); }
+.avance-visor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 18px 0;
+  font-size: .82rem;
+  color: var(--atenuado);
+}
+#estado-pista { color: #ffcf94; font-weight: 650; }
+#estado-pista[data-visible="true"] { color: var(--verde); }
+#tiempo-seguimiento { font-variant-numeric: tabular-nums; }
+#marca-jugador {
+  position: absolute;
+  width: 31px;
+  height: 31px;
+  border: 2px solid var(--verde);
+  border-radius: 50%;
+  background: #b6f15f40;
+  box-shadow: 0 0 0 3px #0c181bec, 0 0 14px #b6f15577;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.transporte { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 13px 18px 1px; }
+.transporte output { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .77rem; color: var(--atenuado); }
+.transporte output:first-child { color: var(--verde); }
+.indicar { padding: 11px 18px 15px; color: var(--atenuado); font-size: .83rem; }
+.panel {
+  display: grid;
+  gap: 11px;
+  padding: 20px;
+  background: linear-gradient(145deg, #1b272d, #131c21 66%);
+}
+.panel h2 { margin-bottom: 4px; padding-bottom: 13px; border-bottom: 1px solid var(--linea); }
+label { font-size: .84rem; font-weight: 650; }
+label span { color: var(--atenuado); font-size: .72rem; font-weight: 500; }
+select, input[type="number"], #nombre-jugador {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #415058;
+  border-radius: 8px;
+  padding: 10px 11px;
+  font: inherit;
+  background: #10191e;
+  color: #eff5f5;
+}
+button, .secundario { font: inherit; font-weight: 650; border-radius: 8px; cursor: pointer; text-decoration: none; }
+.secundario {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: 8px 11px;
+  border: 1px solid #415058;
+  background: var(--superficie-alta);
+  color: #e4edec;
+  font-size: .77rem;
+  transition: background-color .15s, border-color .15s;
+}
+.secundario:hover { background: #26353d; border-color: #60737a; }
+.cargar { justify-self: start; }
+.tiempos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 5px; }
+.tiempos input { margin-top: 6px; font-variant-numeric: tabular-nums; }
+.opcion { display: flex; align-items: center; gap: 8px; font-weight: 500; color: #d1ddde; }
+input[type="checkbox"], input[type="range"], progress { accent-color: var(--verde); }
+input[type="range"] { margin: 0; }
+.ajustes { border-top: 1px solid var(--linea); margin-top: 3px; padding-top: 12px; display: grid; gap: 9px; }
+.principal {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--verde);
+  border: 1px solid #d4ff8a;
+  color: var(--oscuro);
+  padding: 12px 14px;
+  margin-top: 7px;
+  transition: background-color .15s;
+  font-weight: 750;
+}
+.principal:not(:disabled):hover { background: #dcff9e; }
+.principal span { font-size: 1.12rem; line-height: 1; }
+button:disabled { cursor: default; opacity: .55; }
+.principal:disabled { background: #344537; border-color: #526950; color: #dce9d6; opacity: .82; }
+:is(button, input, select, a, .cargar):focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+.estado { font-size: .83rem; color: var(--atenuado); overflow-wrap: anywhere; }
+.estado:empty { display: none; }
+.estado[data-error="true"] { color: #ffc1b6; }
+progress { width: 100%; height: 8px; }
+.resultados { margin-top: 30px; }
+.titulo-resultados { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.titulo-resultados h2 { font-size: 1.46rem; }
+.metricas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.metrica { padding: 14px 17px; border-top: 2px solid #768e53; }
+.metrica span { color: var(--atenuado); font-size: .82rem; }
+.metrica strong { display: block; font-size: 1.54rem; letter-spacing: -.035em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.mapas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.mapa { padding: 14px; }
+.mapa-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mapa-titulo a, .salidas a { color: #d2f6a2; text-underline-offset: 3px; }
+.mapa-titulo a { font-size: .78rem; }
+.mapa img { display: block; width: 100%; border-radius: 9px; margin-top: 10px; }
+.salidas { display: flex; flex-wrap: wrap; gap: 9px 16px; font-size: .82rem; margin-top: 14px; }
+#carpeta { color: var(--atenuado); overflow-wrap: anywhere; }
+@media (max-width: 830px) {
+  .envoltura { width: calc(100% - 32px); }
+  main { padding-top: 29px; }
+  .estudio { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .encabezado { margin-bottom: 21px; padding-left: 13px; }
+}
+@media (max-width: 500px) {
+  .mapas, .metricas { grid-template-columns: minmax(0, 1fr); }
+  .cabecera-tarjeta { padding-inline: 12px; }
+  .sesion { padding-inline: 7px; }
+  .marca { height: 56px; }
+}

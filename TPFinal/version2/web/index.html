@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Análisis de básquet</title>
+  <link rel="stylesheet" href="/estilos.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="barra">
+    <div class="envoltura marca">
+      <span class="marca-icono" aria-hidden="true"><i></i></span>
+      <span>Análisis de <strong>básquet</strong></span>
+      <span class="sesion"><i></i> Sesión local</span>
+    </div>
+  </header>
+  <main class="envoltura">
+    <div class="encabezado">
+      <h1>Seguimiento individual</h1>
+      <p>Elegí un tramo del partido y seguí el recorrido de un jugador.</p>
+    </div>
+    <div class="estudio">
+      <section class="tarjeta visor" aria-labelledby="visor-titulo">
+        <div class="cabecera-tarjeta">
+          <div class="visor-heading">
+            <h2 id="visor-titulo">Vista del partido</h2>
+            <p id="archivo-visible"></p>
+          </div>
+          <button type="button" id="modo-visor" class="secundario" disabled>Reproducir original</button>
+        </div>
+        <div class="pantalla" id="pantalla">
+          <p id="visor-vacio">Elegí un video para ver el partido.</p>
+          <div id="cuadro" class="cuadro" hidden>
+            <img id="previa" alt="Cuadro original del partido" tabindex="0" aria-describedby="indicar">
+            <span id="marca-jugador" hidden></span>
+          </div>
+          <video id="original" controls playsinline preload="metadata" hidden></video>
+          <video id="procesado" controls playsinline preload="metadata" hidden></video>
+          <img id="avance-imagen" alt="Último cuadro del seguimiento preliminar" hidden>
+        </div>
+        <div class="avance-visor" id="avance-visor" hidden>
+          <span id="estado-pista"></span>
+          <output id="tiempo-seguimiento"></output>
+          <span id="cuadros-seguimiento"></span>
+        </div>
+        <div class="transporte" id="transporte">
+          <output id="tiempo">00:00.00</output>
+          <input type="range" id="linea" min="0" max="0" step="0.01" value="0" aria-label="Segundo inicial" disabled>
+          <output id="total">00:00.00</output>
+        </div>
+        <p class="indicar" id="indicar">Hacé clic sobre el jugador en el cuadro inicial.</p>
+      </section>
+      <form class="tarjeta panel" id="formulario">
+        <h2>Configurar análisis</h2>
+        <label for="videos">Video</label>
+        <select id="videos" required><option value="">Cargando videos…</option></select>
+        <label class="cargar secundario" for="carga" tabindex="0">Abrir otro video…</label>
+        <input id="carga" type="file" accept="video/*,.mkv,.avi,.ts" hidden>
+        <div class="tiempos">
+          <label for="inicio">Inicio <span>seg</span>
+            <input type="number" id="inicio" min="0" step="any" value="0" required>
+          </label>
+          <label for="duracion">Duración <span>seg</span>
+            <input type="number" id="duracion" min="0.01" step="any" value="20" required>
+          </label>
+        </div>
+        <label class="opcion"><input type="checkbox" id="hasta-final"> Hasta el final del video</label>
+        <label for="nombre-jugador">Nombre del jugador <span>opcional</span></label>
+        <input type="text" id="nombre-jugador" maxlength="40" placeholder="Ej. Facundo Campazzo">
+        <div class="ajustes">
+          <label class="opcion"><input type="checkbox" id="ocr" checked> Usar dorsal cuando sea legible</label>
+          <label class="opcion"><input type="checkbox" id="sam2" checked> Refinar reapariciones con SAM2</label>
+        </div>
+        <button class="principal" id="analizar" type="submit" aria-describedby="estado">Analizar jugador <span aria-hidden="true">→</span></button>
+        <button class="secundario" id="otro-jugador" type="button" hidden>Analizar otro jugador</button>
+        <p id="estado" class="estado" role="status"></p>
+        <progress id="avance" max="100" value="0" hidden aria-label="Progreso del análisis"></progress>
+      </form>
+    </div>
+    <section class="resultados" id="resultados" hidden aria-labelledby="resultados-titulo">
+      <div class="titulo-resultados">
+        <h2 id="resultados-titulo">Resultados del análisis</h2>
+        <a id="descargar-video" class="secundario" download="seguimiento.mp4">Descargar MP4</a>
+      </div>
+      <div class="metricas" id="metricas"></div>
+      <div class="mapas">
+        <article class="tarjeta mapa" id="recorrido" hidden>
+          <div class="mapa-titulo"><h3>Recorrido en cancha</h3><a download="recorrido.png">Guardar PNG</a></div>
+          <img alt="Trayectoria estimada en la cancha">
+        </article>
+        <article class="tarjeta mapa" id="calor" hidden>
+          <div class="mapa-titulo"><h3>Mapa de calor</h3><a download="mapa-calor.png">Guardar PNG</a></div>
+          <img alt="Tiempo observado por zona de la cancha">
+        </article>
+      </div>
+      <div class="salidas">
+        <a id="descargar-csv" download="seguimiento.csv" hidden>Descargar seguimiento CSV</a>
+        <a id="descargar-estadisticas" download="estadisticas.json" hidden>Descargar estadísticas JSON</a>
+        <span id="carpeta"></span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
