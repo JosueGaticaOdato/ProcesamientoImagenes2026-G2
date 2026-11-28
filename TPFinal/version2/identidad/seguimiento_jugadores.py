@@ -67,16 +67,31 @@ class SeguimientoJugadores:
         distancia = np.linalg.norm(self.centro(deteccion['box']) - self.centro(ultimo['box']))
         return distancia > 2.5 * alto
 
+    def continuidad_limpia_del_elegido(self, track, deteccion, frame):
+        """Reconoce la misma caja en cuadros adyacentes cuando sigue bien delimitada."""
+        if not self.verificar_elegido or self.id_prioritario is None or track['id'] != self.id_prioritario:
+            return False
+        ultimo = track['historia'][-1]
+        return (track.get('espacio_valido', True) and frame == ultimo['frame'] + 1
+                and deteccion['raw_id'] >= 0 and deteccion['raw_id'] == ultimo['raw_id']
+                and track['equipo'] in (0, 1) and deteccion['equipo'] == track['equipo']
+                and not deteccion.get('ocluido') and not ultimo.get('ocluido')
+                and not deteccion.get('uniforme_contradictorio')
+                and self.iou(ultimo['box'], deteccion['box']) >= .70)
+
     def evidencia_del_elegido(self, track, deteccion, frame):
         """Exige una apariencia distintiva cuando se pierde la continuidad local."""
         if not self.verificar_elegido or self.id_prioritario is None or track['id'] != self.id_prioritario:
             return True
         ultimo = track['historia'][-1]
-        continuidad = deteccion['raw_id'] >= 0 and deteccion['raw_id'] == ultimo['raw_id']
+        continuidad = (deteccion['raw_id'] >= 0 and deteccion['raw_id'] == ultimo['raw_id']
+                       and frame == ultimo['frame'] + 1)
         consecutiva = continuidad and frame - ultimo['frame'] == 1
         propio = self.similitud_reid(track, deteccion)
         if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .86):
             return False
+        if consecutiva and self.continuidad_limpia_del_elegido(track, deteccion, frame):
+            return True
         if propio is None:
             return consecutiva
         rivales = [self.similitud_reid(t, deteccion) for t in self.tracks
@@ -85,6 +100,41 @@ class SeguimientoJugadores:
         if consecutiva:
             return propio >= .77 or rival - propio < .08
         return propio - rival >= .045
+
+    def separar_elegido_del_fondo(self, track, detecciones, frame):
+        """Recupera la caja del primer plano cuando el tracker mezcla jugadores."""
+        if not self.verificar_elegido or track['id'] != self.id_prioritario or track['equipo'] not in (0, 1):
+            return None
+        ultimo = track['historia'][-1]
+        if not track.get('espacio_valido', True) or not 1 <= frame - ultimo['frame'] <= 2:
+            return None
+        mezcla = next((d for d in detecciones if d['raw_id'] == ultimo['raw_id']
+                       and d.get('ocluido') and d.get('equipo_fuerte')
+                       and d['equipo'] == 1 - track['equipo']), None)
+        if mezcla is None:
+            return None
+        grande = mezcla['box']
+        alto = grande[3] - grande[1]
+        dorsal = self.dorsal_confirmado(track)
+        pie_previo = np.array([(ultimo['box'][0] + ultimo['box'][2]) / 2, ultimo['box'][3]])
+        candidatos = []
+        for d in detecciones:
+            if (d['raw_id'] < 0 or d['raw_id'] == mezcla['raw_id'] or d['equipo'] != track['equipo']
+                    or not d.get('equipo_fuerte') or d.get('uniforme_contradictorio')
+                    or (d.get('dorsal_verificado') and dorsal is not None and d.get('dorsal') != dorsal)):
+                continue
+            caja = d['box']
+            pie = np.array([(caja[0] + caja[2]) / 2, caja[3]])
+            iou = self.iou(caja, grande)
+            distancia = np.linalg.norm(pie - pie_previo)
+            delante = caja[1] - grande[1] >= .15 * alto and distancia <= .12 * alto and iou >= .35
+            al_costado = (d['raw_id'] not in self.propietarios_raw
+                          and max(grande[0] - caja[0], caja[2] - grande[2]) >= .12 * alto
+                          and abs(pie[1] - pie_previo[1]) <= .08 * alto
+                          and distancia <= .25 * alto and iou >= .25)
+            if delante or al_costado:
+                candidatos.append(d)
+        return candidatos[0] if len(candidatos) == 1 else None
 
     def conocido(self, raw_id, box, frame):
         for track in self.tracks:
@@ -462,6 +512,11 @@ class SeguimientoJugadores:
 
     @staticmethod
     def asociaciones_inequivocas(costos, margen=.055, limite=.60):
+        """Descarta pares sin ventaja clara sobre otra pista o deteccion.
+
+        Evita que Hungarian convierta un cruce ambiguo en un cambio silencioso
+        de identidad. La misma regla se usa para todos los jugadores.
+        """
         costos_validos = costos.copy()
         for i, j in zip(*np.where(costos < limite)):
             fila = np.delete(costos[i], j)
@@ -469,6 +524,16 @@ class SeguimientoJugadores:
             if min(fila.min(initial=1000.), columna.min(initial=1000.)) - costos[i, j] < margen:
                 costos_validos[i, j] = 1000.
         return costos_validos
+
+    @staticmethod
+    def columnas_con_identidad_ambigua(costos, margen=.055, limite=.85):
+        """Detecta detecciones que encajan casi igual con dos IDs confirmados."""
+        ambiguas = set()
+        for columna in range(costos.shape[1]):
+            candidatos = np.sort(costos[:, columna][costos[:, columna] < limite])
+            if len(candidatos) > 1 and candidatos[1] - candidatos[0] < margen:
+                ambiguas.add(columna)
+        return ambiguas
 
     def costo(self, track, deteccion, frame):
         numero = deteccion.get('dorsal')
@@ -529,7 +594,8 @@ class SeguimientoJugadores:
                        if t is not track and t['id'] is not None
                        and t.get('anclas')]
             rivales = [s for s in rivales if s is not None]
-            if rivales and max(rivales) >= .80 and max(rivales) - reid >= .08:
+            if (rivales and max(rivales) >= .80 and max(rivales) - reid >= .08
+                    and not self.continuidad_limpia_del_elegido(track, deteccion, frame)):
                 return 1000.0
         proporcion = (deteccion['box'][3] - deteccion['box'][1]) / escala
         opuesto = (track['equipo'] is not None and deteccion['equipo'] is not None
@@ -548,7 +614,7 @@ class SeguimientoJugadores:
                     + .15 * regional_rapido + costo_reid + (.15 if opuesto else 0))
         if track['id'] is not None and deteccion.get('uniforme_contradictorio', False):
             return 1000.0
-        # El ID crudo de ByteTrack solo aporta una pista, nunca define la identidad.
+        # El ID local del tracker solo aporta una pista, nunca define la identidad.
         bono = 0.18 if mismo_raw else 0.0
         limite_movimiento = min(3.0, 1.4 + 0.20 * dt) if mismo_raw else min(2.5, 1.0 + 0.15 * dt)
         solapamiento = self.iou(ultimo['box'], deteccion['box'])
@@ -588,7 +654,7 @@ class SeguimientoJugadores:
         penalizacion_dorsal = 0.0
         if dorsal is not None and lectura is not None:
             penalizacion_dorsal = -.15 if dorsal == lectura else .25
-        # Durante continuidad de ByteTrack amortiguar errores de extrapolacion.
+        # Durante continuidad de la pista local amortiguar errores de extrapolacion.
         distancia_costo = min(distancia, 1.0) if mismo_raw and dt <= 3 else distancia
         return (.40 * distancia_costo + .15 * (1 - apariencia) + .10 * (1 - color)
                 + .35 * regional + costo_reid + penalizacion_dorsal + penalizacion_equipo - bono)
@@ -651,6 +717,7 @@ class SeguimientoJugadores:
         self.tracks = [t for t in self.tracks if t['id'] is not None or
                        frame - t['historia'][-1]['frame'] < self.ventana]
         pares = []
+        detecciones_ambiguas = set()
         # Primero recuperar confirmados; los candidatos no les roban detecciones.
         disponibles = list(range(len(detecciones)))
         for confirmados in (True, False):
@@ -661,9 +728,17 @@ class SeguimientoJugadores:
             calcular_costo = self.costo_conservador if self.conservador else self.costo
             costos = np.array([[calcular_costo(self.tracks[i], detecciones[j], frame)
                                 for j in disponibles] for i in indices])
+            if confirmados and not self.conservador and self.id_prioritario is not None:
+                for fila, i in enumerate(indices):
+                    separada = self.separar_elegido_del_fondo(self.tracks[i], detecciones, frame)
+                    if separada is not None:
+                        columna = next(k for k, j in enumerate(disponibles) if detecciones[j] is separada)
+                        costos[fila, columna] = -.20
             # Columnas ficticias permiten no asignar sin distorsionar otros pares.
             limite = .60 if self.conservador and confirmados else .85
-            if self.conservador:
+            if confirmados:
+                ambiguas_locales = self.columnas_con_identidad_ambigua(costos, limite=limite)
+                detecciones_ambiguas.update(disponibles[j] for j in ambiguas_locales)
                 costos = self.asociaciones_inequivocas(costos, limite=limite)
             matriz = np.concatenate([costos, np.full((len(indices), len(indices)), limite)], axis=1)
             filas, columnas = linear_sum_assignment(matriz)
@@ -674,7 +749,8 @@ class SeguimientoJugadores:
             disponibles = [j for j in disponibles if j not in usados]
         asignados = {j for _, j in pares}
         for j in range(len(detecciones)):
-            if j not in asignados and (not self.conservador or not detecciones[j].get('ocluido')):
+            if (j not in asignados and j not in detecciones_ambiguas
+                    and (not self.conservador or not detecciones[j].get('ocluido'))):
                 self.tracks.append({'id': None, 'equipo': None,
                                     'historia': deque(maxlen=self.ventana),
                                     'galeria': deque(maxlen=40),

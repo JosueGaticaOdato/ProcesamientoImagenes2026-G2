@@ -1,0 +1,21 @@
+# BoT-SORT mantiene el matching de movimiento de ByteTrack y agrega
+# compensacion de camara y asociacion por apariencia.
+tracker_type: botsort
+track_high_thresh: 0.25
+track_low_thresh: 0.10
+new_track_thresh: 0.30
+# Retener pistas perdidas hasta ~3 s a 30 FPS nominales.
+track_buffer: 90
+match_thresh: 0.80
+fuse_score: true
+
+# La camara puede hacer paneos durante el partido.
+gmc_method: sparseOptFlow
+
+# ReID solo compara apariencia cuando movimiento/proximidad lo habilitan.
+proximity_thresh: 0.30
+appearance_thresh: 0.85
+with_reid: true
+# Usa caracteristicas internas si este YOLO las expone; Ultralytics elige
+# un encoder compatible como alternativa cuando no estan disponibles.
+model: auto

@@ -67,8 +67,9 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
 
         filas = [f for f in filas if primero <= int(f['frame']) < total]
         ya_visibles = len({int(f['frame']) for f in filas if int(f['id']) == elegido})
+        lector_disponible = lector is not None and getattr(lector, 'disponible', lector.reader is not None)
         observaciones, dorsal = observaciones_refinadas(
-            filas, metricas, elegido, fps, leer if lector is not None and lector.reader is not None else None)
+            filas, metricas, elegido, fps, leer if lector_disponible else None)
         if not identidad_estricta:
             observaciones.update(reanudar_pista_ocluida(
                 pistas_locales, observaciones, metricas, fps, dorsal, corroborar_equipo))
@@ -78,7 +79,7 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
                 observaciones.update(reanudar_pista_ocluida(
                     pistas_locales, observaciones, metricas, fps, dorsal, corroborar_equipo))
             observaciones.update(resolver_tramos(pistas_locales, observaciones, metricas, fps, dorsal))
-        if lector is not None and lector.reader is not None:
+        if lector_disponible:
             if dorsal is None:
                 dorsal = confirmar_dorsal_recuperado(observaciones, leer, fps)
             observaciones.update(recuperar_por_dorsal(pistas_locales, observaciones, metricas, fps, dorsal, leer))

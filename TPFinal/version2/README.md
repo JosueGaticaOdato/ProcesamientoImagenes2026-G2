@@ -2,7 +2,7 @@
 
 La [arquitectura del proyecto](../ARQUITECTURA.md) ubica cada técnica y describe el flujo desde la entrada de video hasta la exportación.
 
-Versión del seguimiento de jugadores con YOLO11s, ByteTrack, clasificación HSV, asociación temporal, compensación de cámara y apariencia OSNet. Incluye OCR opcional de dorsales y la alternativa SigLIP.
+Versión del seguimiento de jugadores con YOLO11s, BoT-SORT con ReID, clasificación HSV, asociación temporal adicional, compensación de cámara y apariencia OSNet. Incluye OCR opcional de dorsales y la alternativa SigLIP.
 
 ## Preparación
 
@@ -132,12 +132,12 @@ La configuración aprendida se guarda en `uniformes.json` y se reutiliza
 durante el refinado. Los colores sin evidencia suficiente quedan sin equipo.
 `--uniformes-azul-blanco` permite reproducir la configuración específica
 de la prueba anterior.
-Con OCR, el refinado también busca el dorsal en tramos de ByteTrack
+Con OCR, el refinado también busca el dorsal en tramos del tracker local
 que todavía no tienen identidad. Si confirma el número en tres cuadros
 distintos, al menos uno sin solape, incorpora las cajas limpias cercanas
 con el origen `dorsal_pista_local`. Una lectura parcial no suma un voto.
 Cuando una redetección por dorsal coincide inequívocamente con una caja de
-ByteTrack, se extiende la observación hacia ambos lados. Esas cajas aparecen
+BoT-SORT, se extiende la observación hacia ambos lados. Esas cajas aparecen
 como `continuidad_dorsal` y las zonas ambiguas conservan sus huecos.
 
 El refinado también contrasta las cajas candidatas desde ambos extremos de un
@@ -193,7 +193,7 @@ python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --s
   interrumpen cuando la identidad, la posición o la geometría quedan en duda.
 
 La asociación individual compara posición, movimiento, apariencia OSNet y, si
-está habilitado, consenso de dorsal. El filtro de Kalman de ByteTrack sigue
+está habilitado, consenso de dorsal. El filtro de Kalman de BoT-SORT sigue
 funcionando en el tracker base. Una reaparición larga requiere evidencia visual
 de una trayectoria candidata o un dorsal verificado. Uniformes y rasgos
 indistinguibles pueden dejar la identidad temporalmente sin resolver. La

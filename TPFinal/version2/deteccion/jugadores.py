@@ -1,4 +1,4 @@
-"""Detección de personas con YOLO y asociación local de sus cajas con ByteTrack."""
+"""Detección de personas con YOLO y asociación local mediante Ultralytics Trackers."""
 import cv2
 from ultralytics import YOLO
 
@@ -8,7 +8,7 @@ from deteccion.regiones_apariencia import recortar_camiseta
 
 
 class DetectorJugadores:
-    """Conserva una instancia de YOLO y el estado de ByteTrack entre cuadros."""
+    """Conserva YOLO y el estado del tracker local entre cuadros consecutivos."""
 
     def __init__(self, pesos):
         self.modelo = YOLO(pesos)

@@ -64,9 +64,9 @@ MODELO_YOLO = str(Path(__file__).resolve().parents[1].joinpath("yolo11s.pt"))
 MODELO_SIGLIP = "google/siglip-base-patch16-224"
 
 
-# Conservar detecciones debiles para la segunda asociacion de ByteTrack.
+# Conservar detecciones debiles para la asociacion en dos etapas del tracker.
 CONFIANZA_TRACKING = 0.10
-TRACKER = str(Path(__file__).resolve().parents[1].joinpath("bytetrack_jugadores.yaml"))
+TRACKER = str(Path(__file__).resolve().parents[1].joinpath("botsort_jugadores.yaml"))
 
 # 0 = procesar el video completo
 SEGUNDOS_PROCESAR = 12
@@ -183,6 +183,7 @@ def procesar_video():
 
     writer = None if MODO_INDIVIDUAL else cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
     inicio_exportacion = None
+    id_seleccionado = None
     if writer is not None and not writer.isOpened():
         print("No se pudo crear el video.")
         cap.release()
@@ -192,8 +193,9 @@ def procesar_video():
     # HISTORIALES
     # ======================================
 
-    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)),
-                                       verificar_elegido=MODO_INDIVIDUAL)
+    # La asociación de identidades es la misma en modo grupal e individual.
+    # La selección individual solo filtra qué jugador se dibuja y se analiza.
+    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)))
     vista_individual = None
     if MODO_INDIVIDUAL:
         try:
@@ -209,7 +211,8 @@ def procesar_video():
             cap.release()
             raise
     movimiento_camara = MovimientoCamara(detectar_cortes=MODO_INDIVIDUAL)
-    lector_dorsal = LectorDorsal(gpu=DEVICE == 'cuda', activo=USAR_OCR_DORSALES)
+    lector_dorsal = LectorDorsal(gpu=DEVICE == 'cuda', activo=USAR_OCR_DORSALES,
+                               usar_parseq=MODO_INDIVIDUAL)
     # Distribuir el mismo presupuesto en el tiempo para confirmar antes al elegido.
     intervalo_ocr = max(1, INTERVALO_OCR // MAX_OCR_POR_TURNO) if vista_individual else INTERVALO_OCR
     tope_ocr = 1 if vista_individual else MAX_OCR_POR_TURNO
@@ -250,7 +253,7 @@ def procesar_video():
         if not ret:
             break
 
-        # No filtrar detecciones debiles antes de la asociacion de ByteTrack.
+        # No filtrar detecciones debiles antes de la asociacion del tracker.
         inicio_detector = perf_counter()
         resultados = detector.seguir(frame, confianza=CONFIANZA_TRACKING, tamano=YOLO_IMGSZ, tracker=TRACKER)
 
@@ -267,14 +270,13 @@ def procesar_video():
         if cambio_plano:
             movimiento_camara = MovimientoCamara(detectar_cortes=MODO_INDIVIDUAL)
         matriz_camara = movimiento_camara.actualizar(frame)
-        if cambio_plano or movimiento_camara.corte:
+        corte_camara = movimiento_camara.corte
+        if cambio_plano:
             seguimiento.cambio_de_plano()
+        if cambio_plano or corte_camara:
             cancha_estable = None
             if vista_individual:
                 vista_individual.proyeccion.invalidar()
-                cache_reid.clear()
-                control_dorsales = ControlDorsales(max_edad=max(30, int(fps * 5)),
-                                                   separacion=max(1, int(fps / 10)))
         plano_cercano_anterior = plano_cercano
         cancha = None if plano_cercano else contorno_cancha(frame)
         if cancha is not None and not plano_cercano:
@@ -355,7 +357,7 @@ def procesar_video():
                     recuadros_pendientes.append((box, float(confianza)))
                     continue
                 histograma = obtener_histograma_hsv(camiseta)
-                regiones = recortes_persona(frame, box, incluir_inferior=bool(vista_individual))
+                regiones = recortes_persona(frame, box)
                 solape = float(solapes[indice].max(initial=0.))
                 pendientes.append((box, raw_id, float(confianza), camiseta, histograma, regiones,
                                    solape > .20, solape))
@@ -381,7 +383,7 @@ def procesar_video():
                 nuevos = extraer_caracteristicas([p[3] for p in lote_nuevo])
                 for registro, vector in zip(lote_nuevo, nuevos):
                     cache_apariencia[registro[1]] = (contador, vector)
-            hacer_ocr = lector_dorsal.reader is not None and contador % intervalo_ocr == 0
+            hacer_ocr = lector_dorsal.disponible and contador % intervalo_ocr == 0
             candidatos_ocr = []
             recortes_ocr = {}
             # Posicion, color y regiones baratas se actualizan en TODOS los frames.
@@ -435,13 +437,12 @@ def procesar_video():
                 control_dorsales.registrar(raw, lectura, contador)
                 ids_ocr.add(raw)
             for deteccion in detecciones:
-                if deteccion['ocluido'] or (vista_individual and deteccion['dorsal_lectura'] is None):
+                if deteccion['ocluido']:
                     continue
                 dorsal = control_dorsales.confirmado(deteccion['raw_id'], contador,
                                                      reciente=control_dorsales.separacion)
-                if not vista_individual or dorsal == deteccion['dorsal_lectura']:
-                    deteccion['dorsal'] = dorsal
-                    deteccion['dorsal_verificado'] = dorsal is not None
+                deteccion['dorsal'] = dorsal
+                deteccion['dorsal_verificado'] = dorsal is not None
 
         inicio_asociacion = perf_counter()
         if vista_individual:
@@ -451,7 +452,7 @@ def procesar_video():
                                   if d['raw_id'] >= 0)
         visibles = seguimiento.actualizar(detecciones, contador, permitir_seleccion=(
             vista_individual is not None and inicio_exportacion is None))
-        predicciones = ([] if plano_cercano or vista_individual else
+        predicciones = ([] if plano_cercano else
                         seguimiento.predecir(contador, ancho, alto, visibles))
         fin_asociacion = perf_counter()
         if contador % 300 == 0:
@@ -488,6 +489,8 @@ def procesar_video():
             dibujar_jugador(imagen, box, None, None, confianza, 0.0, 0.0,
                             estado='Primer plano' if plano_cercano else None)
         for jugador in predicciones:
+            if vista_individual and jugador['jugador_id'] != id_seleccionado:
+                continue
             dibujar_jugador(imagen, jugador['box'], jugador['jugador_id'], jugador['equipo'],
                             0.0, 0.0, 0.0, dorsal=jugador['dorsal'],
                             estado=f"Predicho {jugador['frames_predichos']}f")
@@ -505,8 +508,8 @@ def procesar_video():
                 raise
             if not continuar:
                 break
-            seguimiento.id_prioritario = getattr(vista_individual, 'pista', None)
-            if writer is None and seguimiento.id_prioritario is not None:
+            id_seleccionado = getattr(vista_individual, 'pista', None)
+            if writer is None and id_seleccionado is not None:
                 writer = cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
                 if not writer.isOpened():
                     writer.release()
@@ -515,7 +518,7 @@ def procesar_video():
                     print("No se pudo crear el video.")
                     return
                 inicio_exportacion = contador
-                print(f"Jugador {seguimiento.id_prioritario} seleccionado. Procesando hasta el final del tramo...")
+                print(f"Jugador {id_seleccionado} seleccionado. Procesando hasta el final del tramo...")
             promocionado = getattr(vista_individual, 'confirmado_manual', None)
             if promocionado is not None:
                 visibles.append(promocionado)
@@ -632,7 +635,7 @@ def procesar_video():
         print("Revisando reapariciones del jugador seleccionado...")
         try:
             refinado = refinar_exportacion(
-                VIDEO, SALIDA, trayectorias, diagnostico, seguimiento.id_prioritario,
+                VIDEO, SALIDA, trayectorias, diagnostico, id_seleccionado,
                 SEGUNDO_INICIO, inicio_exportacion, contador, lector=lector_dorsal,
                 referencias=referencias, excluir_inferior=excluir, camara_fija=CAMARA_FIJA,
                 sam2_device=DEVICE if USAR_SAM2 else None, pistas_locales=pistas_locales,

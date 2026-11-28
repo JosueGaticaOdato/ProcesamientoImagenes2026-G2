@@ -1,5 +1,6 @@
 """Lectura de los dígitos visibles en el recorte del torso con EasyOCR."""
 import warnings
+from pickle import UnpicklingError
 
 import cv2
 import numpy as np
@@ -8,14 +9,28 @@ import numpy as np
 class LectorDorsal:
     """Limita la detección y lectura de texto a dorsales de uno o dos dígitos."""
 
-    def __init__(self, gpu=False, activo=True):
+    def __init__(self, gpu=False, activo=True, usar_parseq=False):
         self.reader = None
+        self.parseq = None
         if activo:
             try:
                 import easyocr
                 self.reader = easyocr.Reader(['en'], gpu=gpu)
             except (ImportError, OSError, RuntimeError) as error:
                 warnings.warn(f'OCR desactivado: {error}. Instalar easyocr para leer dorsales.')
+            if usar_parseq:
+                from deteccion.lector_parseq import CARPETA_PARSEQ, LectorPARSeq
+
+                if (CARPETA_PARSEQ / 'dorsales.pt').is_file():
+                    try:
+                        self.parseq = LectorPARSeq(gpu=gpu)
+                        print('PARSeq: respaldo para dorsales activo.', flush=True)
+                    except (ImportError, OSError, RuntimeError, ValueError, UnpicklingError) as error:
+                        warnings.warn(f'PARSeq no disponible: {error}.')
+
+    @property
+    def disponible(self):
+        return self.reader is not None or self.parseq is not None
 
     @staticmethod
     def filtrar_lecturas(resultados, altura_imagen):
@@ -29,8 +44,12 @@ class LectorDorsal:
         return candidatos[0] if len(candidatos) == 1 else None
 
     def leer(self, torso):
-        if self.reader is None or torso is None or torso.shape[1] < 18 or torso.shape[0] < 24:
+        if torso is None or torso.shape[1] < 18 or torso.shape[0] < 24:
             return None
+        numero = self.leer_easyocr(torso) if self.reader is not None else None
+        return self.parseq.leer(torso) if numero is None and self.parseq is not None else numero
+
+    def leer_easyocr(self, torso):
         ampliado = cv2.resize(torso, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
         resultados = self.reader.readtext(ampliado, allowlist='0123456789', detail=1,
                                           paragraph=False, canvas_size=512)
@@ -38,6 +57,8 @@ class LectorDorsal:
 
     def leer_busqueda(self, torso):
         """Segunda lectura sobre la camiseta central, donde el dorsal frontal ocupa menos píxeles."""
+        if torso is None:
+            return None
         numero = self.leer(torso)
         if numero is not None:
             return numero
