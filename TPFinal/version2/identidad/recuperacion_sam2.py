@@ -294,7 +294,8 @@ def buscar_reapariciones(cap, fps, origen, observaciones, metricas, primero, tot
     partes = []
     cabezas = []
     galeria = referencias_apariencia(cap, origen, observaciones, reid, partes=partes, cabezas=cabezas)
-    buscar_numero = bool(equipo_conocido and dorsal and lector is not None and lector.reader is not None)
+    buscar_numero = bool(equipo_conocido and dorsal and lector is not None
+                         and getattr(lector, 'disponible', lector.reader is not None))
     cortes = sorted(int(f['frame']) for f in metricas
                     if f.get('cambio_de_plano') in (True, 'True'))
     paso = max(3, round(fps * .20))

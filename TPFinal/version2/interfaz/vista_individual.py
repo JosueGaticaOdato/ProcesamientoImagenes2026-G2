@@ -4,6 +4,7 @@ import numpy as np
 
 from analitica.trayectoria import RecorridoCancha
 from cancha.homografia import ProyeccionCancha
+from cancha.referencias import recuperar_calibracion
 from interfaz.presentacion_individual import resaltar_jugador
 from interfaz.ventanas_individual import crear_ventanas
 
@@ -30,8 +31,11 @@ class VistaIndividual:
         self.recuadro_temporal = None
         self.inicio = inicio
         self.video = video
-        self.referencias = iter(referencias)
+        self.anclajes = tuple(referencias)
+        self.referencias = iter(self.anclajes)
         self.referencia = next(self.referencias, None)
+        self.proximo_intento_calibracion = 0
+        self.plano_cercano = False
         self.botones = {}
         self.ventanas = None if procesar_sin_vista else crear_ventanas(self.ventana, None, self.click)
 
@@ -103,6 +107,7 @@ class VistaIndividual:
 
     def presentar(self, frame, cajas, visibles, cercano, pendientes=(), confirmar=None):
         self.contador += 1
+        self.plano_cercano = cercano
         self.frame, self.cajas = frame, cajas
         self.visibles = visibles = [
             j for j in visibles if j['confianza'] >= (.20 if j['jugador_id'] == self.pista else .25)]
@@ -227,6 +232,15 @@ class VistaIndividual:
             calibracion = (self.proyeccion.calibracion_manual()
                            if self.calibracion_manual or self.camara_fija else
                            self.proyeccion.actualizar(self.frame, self.cajas))
+            if (calibracion is None and jugador is not None and not jugador.get('ocluido')
+                    and not self.camara_fija and not self.plano_cercano
+                    and self.video and self.anclajes and indice >= self.proximo_intento_calibracion):
+                self.proximo_intento_calibracion = indice + max(1, round(self.fps))
+                resultado = recuperar_calibracion(
+                    self.video, self.fps, self.inicio + indice / self.fps, self.frame, self.cajas,
+                    self.anclajes, self.proyeccion.excluir_inferior)
+                if resultado is not None:
+                    self.proyeccion, calibracion = resultado
         if jugador is not None and not jugador.get('ocluido'):
             punto, self.mensaje = self.proyeccion.diagnosticar(jugador['box'], self.frame.shape,
                                                                calibracion)
