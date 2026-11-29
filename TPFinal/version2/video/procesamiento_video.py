@@ -23,7 +23,7 @@ from video.exportacion import guardar_diagnostico
 from identidad.reidentificacion_osnet import Reidentificador, RUTA_PESOS
 from deteccion.consenso_dorsales import ControlDorsales
 from interfaz.vista_individual import VistaIndividual
-from interfaz.presentacion_individual import agregar_mapa, resaltar_jugador
+from interfaz.presentacion_individual import resaltar_jugador
 from cancha.referencias import cargar_referencias
 from video.refinado_individual import refinar_exportacion
 from identidad.reconciliacion_pistas import fila_pista
@@ -38,6 +38,8 @@ SALIDA = "resultado_equipos_mejorado.mp4"
 # False permite procesar con OpenCV sin soporte de ventanas (headless).
 MOSTRAR_VISTA_PREVIA = False
 MODO_INDIVIDUAL = False
+MODO_EQUIPO = False
+MODO_SELECCION = False
 CAMARA_FIJA = False
 EXCLUIR_FRANJA_INFERIOR = None
 CALIBRACION_INDIVIDUAL = None
@@ -76,7 +78,7 @@ SEGUNDOS_PROCESAR = 12
 # ==========================================
 
 # Muestra los bordes de la cancha detectados en el video de salida.
-DEBUG_BORDES_CANCHA = True
+DEBUG_BORDES_CANCHA = False
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # Evitar competencia entre los pools de OpenCV y PyTorch durante la inferencia.
@@ -87,9 +89,11 @@ if __name__ == '__main__':
     SEGUNDO_INICIO = opciones.inicio
     VIDEO = opciones.video
     MODO_INDIVIDUAL = opciones.individual
+    MODO_EQUIPO = opciones.equipo
+    MODO_SELECCION = MODO_INDIVIDUAL or MODO_EQUIPO
     SELECCION_INDIVIDUAL = opciones.seleccion
     NOMBRE_JUGADOR = ' '.join(opciones.nombre_jugador.split())[:40]
-    AVANCE_WEB = opciones.avance_web and opciones.seleccion is not None
+    AVANCE_WEB = opciones.avance_web
     UNIFORMES_AZUL_BLANCO = opciones.uniformes_azul_blanco
     CAMARA_FIJA = opciones.camara_fija
     if opciones.excluir_franja_inferior is not None:
@@ -98,7 +102,7 @@ if __name__ == '__main__':
     CRUCES_LARGOS = opciones.cruces_largos
     if opciones.segundos is not None:
         SEGUNDOS_PROCESAR = opciones.segundos
-    elif MODO_INDIVIDUAL:
+    elif MODO_SELECCION:
         SEGUNDOS_PROCESAR = 0
     USAR_OCR_DORSALES = (USAR_OCR_DORSALES or opciones.verificar_dorsales) and not opciones.sin_ocr
     SALIDA = opciones.salida
@@ -179,9 +183,10 @@ def procesar_video():
 
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
 
-    writer = None if MODO_INDIVIDUAL else cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
+    writer = None if MODO_SELECCION else cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
     inicio_exportacion = None
     id_seleccionado = None
+    equipo_seleccionado = None
     if writer is not None and not writer.isOpened():
         print("No se pudo crear el video.")
         cap.release()
@@ -191,13 +196,15 @@ def procesar_video():
     # HISTORIALES
     # ======================================
 
-    # La asociación de identidades es la misma en modo grupal e individual.
-    # La selección individual solo filtra qué jugador se dibuja y se analiza.
-    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)))
+    # En modo individual, activar los controles conservadores de evidencia
+    # para que la identidad elegida no se reasigne silenciosamente al cruzarse.
+    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)),
+                                       verificar_elegido=MODO_SELECCION)
     vista_individual = None
-    if MODO_INDIVIDUAL:
+    if MODO_SELECCION:
         try:
-            referencias = cargar_referencias(VIDEO, CALIBRACION_INDIVIDUAL)
+            referencias = (cargar_referencias(VIDEO, CALIBRACION_INDIVIDUAL)
+                           if MODO_INDIVIDUAL else ())
             excluir = EXCLUIR_FRANJA_INFERIOR
             if excluir is None:
                 excluir = .15 if referencias and CALIBRACION_INDIVIDUAL is None else 0.
@@ -208,9 +215,9 @@ def procesar_video():
         except (RuntimeError, OSError, ValueError):
             cap.release()
             raise
-    movimiento_camara = MovimientoCamara(detectar_cortes=MODO_INDIVIDUAL)
+    movimiento_camara = MovimientoCamara(detectar_cortes=MODO_SELECCION)
     lector_dorsal = LectorDorsal(gpu=DEVICE == 'cuda', activo=USAR_OCR_DORSALES,
-                               usar_parseq=MODO_INDIVIDUAL)
+                               usar_parseq=MODO_SELECCION)
     # Distribuir el mismo presupuesto en el tiempo para confirmar antes al elegido.
     intervalo_ocr = max(1, INTERVALO_OCR // MAX_OCR_POR_TURNO) if vista_individual else INTERVALO_OCR
     tope_ocr = 1 if vista_individual else MAX_OCR_POR_TURNO
@@ -227,7 +234,7 @@ def procesar_video():
     carpeta_diagnostico.mkdir(parents=True, exist_ok=True)
 
     contador = 0
-    mostrar_vista_previa = MOSTRAR_VISTA_PREVIA and not MODO_INDIVIDUAL
+    mostrar_vista_previa = MOSTRAR_VISTA_PREVIA and not MODO_SELECCION
     ventana_abierta = False
     plano_cercano_anterior = False
 
@@ -266,7 +273,7 @@ def procesar_video():
             plano_cercano = bool(np.any((areas > ancho * alto * .18) & (alturas > alto * .65)))
         cambio_plano = plano_cercano != plano_cercano_anterior
         if cambio_plano:
-            movimiento_camara = MovimientoCamara(detectar_cortes=MODO_INDIVIDUAL)
+            movimiento_camara = MovimientoCamara(detectar_cortes=MODO_SELECCION)
         matriz_camara = movimiento_camara.actualizar(frame)
         corte_camara = movimiento_camara.corte
         if cambio_plano:
@@ -290,7 +297,7 @@ def procesar_video():
             cancha = cancha_estable.reshape(-1, 1, 2)
         elif plano_cercano:
             cancha = None
-        if DEBUG_BORDES_CANCHA and not vista_individual and cancha is not None and len(cancha) >= 3:
+        if DEBUG_BORDES_CANCHA and not MODO_INDIVIDUAL and cancha is not None and len(cancha) >= 3:
             cancha_dibujo = np.round(cancha).astype(np.int32)
             cv2.polylines(
                 imagen,
@@ -427,7 +434,7 @@ def procesar_video():
                         candidatos_ocr.append(deteccion)
                         recortes_ocr[raw_id] = regiones['dorsal']
 
-            enfoque = seguimiento.prioridad_dorsal if vista_individual else None
+            enfoque = seguimiento.prioridad_dorsal if MODO_SELECCION else None
             for candidato in control_dorsales.elegir(candidatos_ocr, contador, tope_ocr, enfoque):
                 raw = candidato['raw_id']
                 lectura = lector_dorsal.leer(recortes_ocr[raw])
@@ -443,13 +450,13 @@ def procesar_video():
                 deteccion['dorsal_verificado'] = dorsal is not None
 
         inicio_asociacion = perf_counter()
-        if vista_individual:
+        if MODO_INDIVIDUAL:
             pistas_locales.extend(fila_pista(contador, d['box'], d['raw_id'], d['confianza'],
                                             d['equipo'] if d['equipo_fuerte'] else None,
                                             d['ocluido'], d['dorsal_lectura']) for d in detecciones
                                   if d['raw_id'] >= 0)
         visibles = seguimiento.actualizar(detecciones, contador, permitir_seleccion=(
-            vista_individual is not None and inicio_exportacion is None))
+            MODO_SELECCION and inicio_exportacion is None))
         predicciones = ([] if plano_cercano else
                         seguimiento.predecir(contador, ancho, alto, visibles))
         fin_asociacion = perf_counter()
@@ -487,7 +494,9 @@ def procesar_video():
             dibujar_jugador(imagen, box, None, None, confianza, 0.0, 0.0,
                             estado='Primer plano' if plano_cercano else None)
         for jugador in predicciones:
-            if vista_individual and jugador['jugador_id'] != id_seleccionado:
+            if MODO_INDIVIDUAL and jugador['jugador_id'] != id_seleccionado:
+                continue
+            if MODO_EQUIPO and jugador['equipo'] != equipo_seleccionado:
                 continue
             dibujar_jugador(imagen, jugador['box'], jugador['jugador_id'], jugador['equipo'],
                             0.0, 0.0, 0.0, dorsal=jugador['dorsal'],
@@ -507,6 +516,9 @@ def procesar_video():
             if not continuar:
                 break
             id_seleccionado = getattr(vista_individual, 'pista', None)
+            # La lógica de reidentificación usa este ID para priorizar y
+            # proteger la identidad seleccionada tras oclusiones/pérdidas.
+            seguimiento.id_prioritario = id_seleccionado
             if writer is None and id_seleccionado is not None:
                 writer = cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
                 if not writer.isOpened():
@@ -522,7 +534,17 @@ def procesar_video():
                 visibles.append(promocionado)
                 diagnostico[-1]['confirmados_visibles'] += 1
                 diagnostico[-1]['ids_reservados'] = sum(t['id'] is not None for t in seguimiento.tracks)
+            if MODO_EQUIPO and equipo_seleccionado is None and id_seleccionado is not None:
+                elegido = next((j for j in visibles if j['jugador_id'] == id_seleccionado), None)
+                if elegido is None:
+                    elegido = next((t for t in seguimiento.tracks if t['id'] == id_seleccionado), None)
+                equipo = elegido.get('equipo') if elegido is not None else None
+                if equipo in (0, 1):
+                    equipo_seleccionado = equipo
+                    print(f"Equipo {('A' if equipo == 0 else 'B')} seleccionado. Siguiendo a todos sus jugadores...")
         for jugador in visibles:
+            if MODO_EQUIPO and equipo_seleccionado is not None and jugador['equipo'] != equipo_seleccionado:
+                continue
             trayectorias.append({
                 'frame': contador, 'segundo_video': SEGUNDO_INICIO + contador / fps,
                 'id': jugador['jugador_id'], 'id_bytetrack': jugador['raw_id'],
@@ -537,7 +559,7 @@ def procesar_video():
                 'x1': float(jugador['box'][0]), 'y1': float(jugador['box'][1]),
                 'x2': float(jugador['box'][2]), 'y2': float(jugador['box'][3]),
             })
-            if vista_individual:
+            if MODO_INDIVIDUAL:
                 continue
             dibujar_jugador(
                 imagen, jugador['box'], jugador['jugador_id'], jugador['equipo'],
@@ -560,12 +582,11 @@ def procesar_video():
         # GUARDAR Y MOSTRAR VIDEO
         # ==================================
 
-        if vista_individual:
+        jugador = None
+        if MODO_INDIVIDUAL:
             vista_individual.registrar(contador, cambio_de_plano=diagnostico[-1]['cambio_de_plano'])
             jugador = vista_individual.jugador_para_video()
             imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR)
-            if vista_individual.id is not None:
-                agregar_mapa(imagen, vista_individual.recorrido.lienzo)
         if writer is not None:
             if contador % max(1, int(fps * 3)) == 0:
                 cv2.imwrite(str(carpeta_diagnostico / f'frame_{contador:06d}.jpg'), imagen)
@@ -576,9 +597,13 @@ def procesar_video():
                 ok, jpeg = cv2.imencode('.jpg', previa, [cv2.IMWRITE_JPEG_QUALITY, 72])
                 if ok:
                     estado = 'Sin identificar'
-                    if jugador is not None:
+                    if MODO_INDIVIDUAL and jugador is not None:
                         estado = ('Última posición' if jugador.get('posicion_anterior') else
                                   'Solape parcial' if jugador.get('ocluido') else 'Jugador visible')
+                    elif MODO_EQUIPO:
+                        estado = f"Equipo {'A' if equipo_seleccionado == 0 else 'B'}" if equipo_seleccionado is not None else 'Seleccioná un jugador del equipo'
+                    elif not MODO_INDIVIDUAL:
+                        estado = 'Todos los jugadores'
                     avance = dict(frame=contador, total=total_objetivo,
                                   segundo=frame_inicio / fps + contador / fps, estado=estado,
                                   jpeg=base64.b64encode(jpeg).decode('ascii'))
@@ -613,10 +638,10 @@ def procesar_video():
     if vista_individual:
         vista_individual.cerrar()
     if writer is None:
-        print("No se eligio un jugador. No se exporto un video.")
+        print("No se eligio un jugador/equipo. No se exporto un video.")
         return
     writer.release()
-    if vista_individual:
+    if MODO_INDIVIDUAL and vista_individual:
         cv2.imwrite(str(carpeta_diagnostico / 'recorrido_individual.png'),
                     vista_individual.recorrido.lienzo)
         vista_individual.recorrido.exportar(carpeta_diagnostico, contador - inicio_exportacion)
@@ -629,7 +654,7 @@ def procesar_video():
         except cv2.error:
             pass
 
-    if vista_individual and inicio_exportacion is not None:
+    if MODO_INDIVIDUAL and vista_individual and inicio_exportacion is not None:
         print("Revisando reapariciones del jugador seleccionado...")
         try:
             refinado = refinar_exportacion(

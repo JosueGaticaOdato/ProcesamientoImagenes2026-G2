@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
-const estado = { cuadro: null, origen: null, punto: null, modo: 'cuadro', ocupado: false, cargando: false, peticion: 0 };
+const estado = { cuadro: null, origen: null, punto: null, modo: 'cuadro', tipoAnalisis: 'individual',
+  ultimoModo: 'individual', ocupado: false, cargando: false, peticion: 0 };
 const numerico = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 
 function aviso(mensaje, error = false) {
@@ -40,15 +41,40 @@ function modo(mostrar) {
   if (mostrar !== 'original') $('original').pause();
   if (mostrar !== 'procesado') $('procesado').pause();
   $('indicar').textContent = mostrar === 'cuadro'
-    ? (estado.punto ? 'Jugador marcado. Podés iniciar el análisis.' : 'Hacé clic sobre el jugador en el cuadro inicial.')
+    ? indicacionSeleccion()
     : (mostrar === 'original' ? 'Pausá para usar ese instante como inicio del análisis.'
       : mostrar === 'seguimiento' ? 'La vista se actualiza mientras avanza el análisis.'
       : 'El video comienza en la selección del jugador.');
 }
 
+function indicacionSeleccion() {
+  if (estado.tipoAnalisis === 'todos') return 'Se seguirán todos los jugadores; no hace falta seleccionar a nadie.';
+  if (estado.tipoAnalisis === 'equipo') return estado.punto
+    ? 'Jugador marcado. Se seguirá a todo su equipo.'
+    : 'Hacé clic en un jugador; se seguirá a todo su equipo.';
+  return estado.punto ? 'Jugador marcado. Podés iniciar el análisis.'
+    : 'Hacé clic sobre el jugador en el cuadro inicial.';
+}
+
+function actualizarModoAnalisis() {
+  estado.tipoAnalisis = document.querySelector('input[name="modo-seguimiento"]:checked').value;
+  if (estado.tipoAnalisis === 'todos') {
+    estado.punto = null;
+    $('marca-jugador').hidden = true;
+  }
+  $('nombre-jugador-contenedor').hidden = estado.tipoAnalisis !== 'individual';
+  $('analizar-texto').textContent = ({
+    individual: 'Seguir jugador', equipo: 'Seguir equipo', todos: 'Seguir todos',
+  })[estado.tipoAnalisis];
+  modo(estado.modo);
+  actualizarBoton();
+}
+
 function actualizarBoton() {
-  $('analizar').disabled = estado.ocupado;
-  $('otro-jugador').hidden = !estado.punto && $('resultados').hidden;
+  const requiereSeleccion = estado.tipoAnalisis !== 'todos';
+  $('analizar').disabled = estado.ocupado || estado.cargando || !estado.origen
+    || (requiereSeleccion && !estado.punto);
+  $('otro-jugador').hidden = $('resultados').hidden;
   $('otro-jugador').disabled = estado.ocupado;
 }
 
@@ -112,6 +138,7 @@ async function cargarCuadro() {
     aviso(error.message, true);
   } finally {
     if (peticion === estado.peticion) estado.cargando = false;
+    if (peticion === estado.peticion) actualizarBoton();
   }
 }
 
@@ -153,13 +180,13 @@ async function iniciar() {
 }
 
 function seleccionar(x, y) {
-  if (!estado.origen || estado.ocupado || estado.cargando) return;
+  if (estado.tipoAnalisis === 'todos' || !estado.origen || estado.ocupado || estado.cargando) return;
   estado.punto = [x, y].map((v) => Math.max(0, Math.min(0.9999, v)));
   $('marca-jugador').style.left = estado.punto[0] * 100 + '%';
   $('marca-jugador').style.top = estado.punto[1] * 100 + '%';
   $('marca-jugador').hidden = false;
   modo('cuadro');
-  $('indicar').textContent = `Jugador marcado en ${formatoTiempo(estado.origen.inicio)}. Podés iniciar el análisis.`;
+  $('indicar').textContent = indicacionSeleccion();
   aviso('');
   actualizarBoton();
 }
@@ -167,6 +194,7 @@ function seleccionar(x, y) {
 function bloquear(ocupado) {
   estado.ocupado = ocupado;
   for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr']) $(id).disabled = ocupado;
+  document.querySelectorAll('input[name="modo-seguimiento"]').forEach((radio) => { radio.disabled = ocupado; });
   $('duracion').disabled = ocupado || $('hasta-final').checked;
   $('linea').disabled = ocupado || Number($('linea').max) <= 0;
   actualizarBoton();
@@ -179,7 +207,14 @@ function enlace(id, url) {
 
 async function mostrarResultados(trabajo) {
   const archivos = trabajo.archivos;
+  const tipo = estado.ultimoModo;
   $('resultados').hidden = false;
+  $('resultados-titulo').textContent = ({
+    individual: 'Resultado del jugador', equipo: 'Resultado del equipo', todos: 'Resultado de todos los jugadores',
+  })[tipo];
+  $('metricas').hidden = tipo !== 'individual';
+  $('descargar-csv').textContent = tipo === 'equipo' ? 'Descargar seguimiento del equipo CSV'
+    : tipo === 'todos' ? 'Descargar seguimiento de todos CSV' : 'Descargar seguimiento CSV';
   enlace('descargar-video', archivos['video.mp4']);
   enlace('descargar-csv', archivos['jugador_refinado.csv'] || archivos['trayectorias.csv']);
   enlace('descargar-estadisticas', archivos['estadisticas_individual.json']);
@@ -228,6 +263,7 @@ function mostrarPrevia(previa) {
 }
 
 $('videos').addEventListener('change', () => elegirVideo());
+$('modos-seguimiento').addEventListener('change', actualizarModoAnalisis);
 $('inicio').addEventListener('change', cargarCuadro);
 $('hasta-final').addEventListener('change', () => { $('duracion').disabled = $('hasta-final').checked; });
 let temporizador;
@@ -318,7 +354,7 @@ $('formulario').addEventListener('submit', async (e) => {
     aviso('Elegí un video y un segundo inicial válido.', true);
     return;
   }
-  if (!estado.punto) {
+  if (estado.tipoAnalisis !== 'todos' && !estado.punto) {
     aviso('Hacé clic en el jugador dentro del cuadro inicial.');
     modo('cuadro');
     $('previa').focus();
@@ -330,8 +366,10 @@ $('formulario').addEventListener('submit', async (e) => {
   $('resultados').hidden = true;
   aviso('Iniciando el análisis…');
   try {
+    estado.ultimoModo = estado.tipoAnalisis;
     const datos = {
-      ...estado.origen, punto: estado.punto,
+      ...estado.origen, modo: estado.tipoAnalisis,
+      punto: estado.tipoAnalisis === 'todos' ? null : estado.punto,
       duracion: $('hasta-final').checked ? 0 : Number($('duracion').value),
       nombre: $('nombre-jugador').value,
       ocr: $('ocr').checked,
@@ -366,4 +404,5 @@ $('formulario').addEventListener('submit', async (e) => {
   }
 });
 
+actualizarModoAnalisis();
 iniciar();

@@ -17,8 +17,8 @@
   </header>
   <main class="envoltura">
     <div class="encabezado">
-      <h1>Seguimiento individual</h1>
-      <p>Elegí un tramo del partido y seguí el recorrido de un jugador.</p>
+      <h1>Seguimiento de jugadores</h1>
+      <p>Analizá un jugador, su equipo completo o todos los jugadores del partido.</p>
     </div>
     <div class="estudio">
       <section class="tarjeta visor" aria-labelledby="visor-titulo">
@@ -57,6 +57,12 @@
         <select id="videos" required><option value="">Cargando videos…</option></select>
         <label class="cargar secundario" for="carga" tabindex="0">Abrir otro video…</label>
         <input id="carga" type="file" accept="video/*,.mkv,.avi,.ts" hidden>
+        <fieldset class="modos" id="modos-seguimiento">
+          <legend>Qué querés seguir</legend>
+          <label><input type="radio" name="modo-seguimiento" value="individual" checked> Un jugador</label>
+          <label><input type="radio" name="modo-seguimiento" value="equipo"> El equipo de un jugador</label>
+          <label><input type="radio" name="modo-seguimiento" value="todos"> Todos los jugadores</label>
+        </fieldset>
         <div class="tiempos">
           <label for="inicio">Inicio <span>seg</span>
             <input type="number" id="inicio" min="0" step="any" value="0" required>
@@ -66,13 +72,15 @@
           </label>
         </div>
         <label class="opcion"><input type="checkbox" id="hasta-final"> Hasta el final del video</label>
-        <label for="nombre-jugador">Nombre del jugador <span>opcional</span></label>
-        <input type="text" id="nombre-jugador" maxlength="40" placeholder="Ej. Facundo Campazzo">
+        <div id="nombre-jugador-contenedor">
+          <label for="nombre-jugador">Nombre del jugador <span>opcional</span></label>
+          <input type="text" id="nombre-jugador" maxlength="40" placeholder="Ej. Facundo Campazzo">
+        </div>
         <div class="ajustes">
           <label class="opcion"><input type="checkbox" id="ocr" checked> Usar dorsal cuando sea legible</label>
         </div>
-        <button class="principal" id="analizar" type="submit" aria-describedby="estado">Analizar jugador <span aria-hidden="true">→</span></button>
-        <button class="secundario" id="otro-jugador" type="button" hidden>Analizar otro jugador</button>
+        <button class="principal" id="analizar" type="submit" aria-describedby="estado"><span id="analizar-texto">Seguir jugador</span><span aria-hidden="true">→</span></button>
+        <button class="secundario" id="otro-jugador" type="button" hidden>Nuevo análisis</button>
         <p id="estado" class="estado" role="status"></p>
         <progress id="avance" max="100" value="0" hidden aria-label="Progreso del análisis"></progress>
       </form>

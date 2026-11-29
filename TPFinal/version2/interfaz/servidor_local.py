@@ -40,7 +40,7 @@ class Aplicacion:
             if video.is_file() and video.suffix.lower() in VIDEOS:
                 self.entradas[uuid4().hex] = (video, video.name)
 
-    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre=''):
+    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual'):
         trabajo = self.trabajos[id_trabajo]
         carpeta = self.carpeta / id_trabajo
         salida = carpeta / 'video.mp4'
@@ -49,11 +49,16 @@ class Aplicacion:
                 raise RuntimeError(ERROR_ESPACIO)
             carpeta.mkdir()
             orden = [sys.executable, '-u', str(VERSION / 'main.py'), '--video', str(ruta),
-                     '--inicio', str(inicio), '--segundos', str(duracion), '--individual',
-                     '--seleccion', *map(str, punto), '--avance-web', '--salida', str(salida),
-                     f'--nombre-jugador={nombre}',
-                     '--verificar-dorsales' if ocr else '--sin-ocr']
-            if (VERSION / 'modelos/osnet_x025_msmt17.pth').is_file():
+                     '--inicio', str(inicio), '--segundos', str(duracion), '--avance-web',
+                     '--salida', str(salida), '--verificar-dorsales' if ocr else '--sin-ocr']
+            if modo_analisis == 'individual':
+                orden.extend(['--individual', '--nombre-jugador', nombre])
+            elif modo_analisis == 'equipo':
+                orden.append('--equipo')
+            if punto is not None:
+                orden.extend(['--seleccion', *map(str, punto)])
+            if (modo_analisis == 'individual'
+                    and (VERSION / 'modelos/osnet_x025_msmt17.pth').is_file()):
                 orden.append('--cruces-largos')
             ambiente = dict(os.environ, PYTHONIOENCODING='utf-8', OMP_NUM_THREADS=os.environ.get('OMP_NUM_THREADS', '3'))
             with (carpeta / 'proceso.log').open('w', encoding='utf-8') as log, subprocess.Popen(
@@ -61,13 +66,17 @@ class Aplicacion:
                 text=True, encoding='utf-8', errors='replace',
             ) as proceso:
                 log.write(json.dumps(dict(video=ruta.name, inicio=inicio, duracion=duracion,
-                                          punto=punto, ocr=ocr), ensure_ascii=False) + '\n')
+                                          punto=punto, modo=modo_analisis, ocr=ocr),
+                           ensure_ascii=False) + '\n')
                 log.flush()
                 with closing(proceso.stdout) as lineas:
                     for linea in lineas:
                         if linea.startswith('AVANCE_WEB '):
                             previa = json.loads(linea.removeprefix('AVANCE_WEB '))
-                            trabajo.update(previa=previa, mensaje='Siguiendo al jugador…')
+                            mensaje = {'individual': 'Siguiendo al jugador…',
+                                       'equipo': 'Siguiendo a todos los jugadores del equipo…',
+                                       'todos': 'Siguiendo a todos los jugadores…'}[modo_analisis]
+                            trabajo.update(previa=previa, mensaje=mensaje)
                             if previa['total']:
                                 trabajo['progreso'] = min(82, round(82 * (previa['frame'] + 1) / previa['total']))
                             continue
@@ -252,10 +261,16 @@ class Peticion(BaseHTTPRequestHandler):
                 datos = json.loads(self.rfile.read(longitud))
                 video, _ = self.app.entradas[datos['id']]
                 duracion = float(datos['duracion'])
-                punto = tuple(map(float, datos['punto']))
-                if (not isfinite(duracion) or duracion < 0 or len(punto) != 2
-                        or not all(0 <= valor < 1 for valor in punto)):
-                    raise ValueError('Revisá la duración y seleccioná un jugador.')
+                modo_analisis = datos.get('modo', 'individual')
+                if modo_analisis not in ('individual', 'equipo', 'todos'):
+                    raise ValueError('Elegí un modo de seguimiento válido.')
+                valores_punto = datos.get('punto')
+                punto = tuple(map(float, valores_punto)) if valores_punto is not None else None
+                requiere_seleccion = modo_analisis in ('individual', 'equipo')
+                if (not isfinite(duracion) or duracion < 0
+                        or (requiere_seleccion and (punto is None or len(punto) != 2
+                            or not all(isfinite(valor) and 0 <= valor < 1 for valor in punto)))):
+                    raise ValueError('Revisá la duración y seleccioná un jugador para ese modo.')
                 if type(datos.get('ocr')) is not bool:
                     raise ValueError('Opciones de análisis inválidas.')
                 nombre = datos.get('nombre', '')
@@ -276,9 +291,9 @@ class Peticion(BaseHTTPRequestHandler):
                         return
                     id_trabajo = uuid4().hex
                     self.app.trabajos[id_trabajo] = dict(estado='procesando', progreso=0,
-                                                         mensaje='Analizando el video…')
+                                                         mensaje='Analizando el video…', modo=modo_analisis)
                     Thread(target=self.app.procesar, args=(id_trabajo, video, inicio, duracion,
-                           punto, datos['ocr'], nombre), daemon=True).start()
+                           punto, datos['ocr'], nombre, modo_analisis), daemon=True).start()
                 self.responder({'id': id_trabajo}, 202)
             else:
                 self.send_error(404)

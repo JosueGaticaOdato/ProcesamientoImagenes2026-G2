@@ -11,6 +11,8 @@ def parsear_opciones(video, segundo_inicio):
                         help='Elegir el video y el intervalo en una ventana de análisis individual')
     parser.add_argument('--individual', action='store_true',
                         help='Elegir un jugador una vez y exportar su recorrido')
+    parser.add_argument('--equipo', action='store_true',
+                        help='Elegir un jugador y seguir a todos los de su equipo')
     parser.add_argument('--seleccion', nargs=2, type=float, metavar=('X', 'Y'),
                         help='Seleccionar al jugador en el primer cuadro con coordenadas relativas entre 0 y 1')
     parser.add_argument('--avance-web', action='store_true', help=argparse.SUPPRESS)
@@ -44,9 +46,13 @@ def parsear_opciones(video, segundo_inicio):
         parser.error('Inicio y duración deben ser números finitos mayores o iguales a cero')
     if opciones.interfaz:
         opciones.individual = True
-    if opciones.seleccion is not None and (not opciones.individual
+    if opciones.individual and opciones.equipo:
+        parser.error('--individual y --equipo son modos incompatibles')
+    if opciones.seleccion is not None and (not (opciones.individual or opciones.equipo)
             or any(not 0 <= v < 1 for v in opciones.seleccion)):
-        parser.error('--seleccion requiere el modo individual y coordenadas entre 0 y 1')
+        parser.error('--seleccion requiere modo individual o por equipo y coordenadas entre 0 y 1')
+    if opciones.equipo and opciones.seleccion is None:
+        parser.error('--equipo requiere --seleccion X Y')
     if opciones.sin_ocr and opciones.verificar_dorsales:
         parser.error('--sin-ocr y --verificar-dorsales son opciones incompatibles')
     if opciones.camara_fija and not opciones.individual:
