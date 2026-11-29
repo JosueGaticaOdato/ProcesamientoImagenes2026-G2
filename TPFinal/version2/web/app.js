@@ -140,7 +140,6 @@ async function iniciar() {
       const duracion = Number(parametros.get('duracion'));
       if (video && duracion > 0 && Number.isFinite(duracion)) $('duracion').value = duracion;
       if (video && parametros.has('ocr')) $('ocr').checked = parametros.get('ocr') === '1';
-      if (video && parametros.has('sam2')) $('sam2').checked = parametros.get('sam2') === '1';
       await elegirVideo(video && Number.isFinite(inicio) && inicio >= 0 ? inicio : 0);
       const x = Number(parametros.get('x'));
       const y = Number(parametros.get('y'));
@@ -167,7 +166,7 @@ function seleccionar(x, y) {
 
 function bloquear(ocupado) {
   estado.ocupado = ocupado;
-  for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr', 'sam2']) $(id).disabled = ocupado;
+  for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr']) $(id).disabled = ocupado;
   $('duracion').disabled = ocupado || $('hasta-final').checked;
   $('linea').disabled = ocupado || Number($('linea').max) <= 0;
   actualizarBoton();
@@ -335,7 +334,7 @@ $('formulario').addEventListener('submit', async (e) => {
       ...estado.origen, punto: estado.punto,
       duracion: $('hasta-final').checked ? 0 : Number($('duracion').value),
       nombre: $('nombre-jugador').value,
-      ocr: $('ocr').checked, sam2: $('sam2').checked,
+      ocr: $('ocr').checked,
     };
     const respuesta = await pedir('/api/analizar', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),

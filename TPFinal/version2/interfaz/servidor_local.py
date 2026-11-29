@@ -40,7 +40,7 @@ class Aplicacion:
             if video.is_file() and video.suffix.lower() in VIDEOS:
                 self.entradas[uuid4().hex] = (video, video.name)
 
-    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, sam2, nombre=''):
+    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre=''):
         trabajo = self.trabajos[id_trabajo]
         carpeta = self.carpeta / id_trabajo
         salida = carpeta / 'video.mp4'
@@ -53,17 +53,15 @@ class Aplicacion:
                      '--seleccion', *map(str, punto), '--avance-web', '--salida', str(salida),
                      f'--nombre-jugador={nombre}',
                      '--verificar-dorsales' if ocr else '--sin-ocr']
-            if sam2:
-                orden.append('--sam2')
-                if (VERSION / 'modelos/osnet_x025_msmt17.pth').is_file():
-                    orden.append('--cruces-largos')
+            if (VERSION / 'modelos/osnet_x025_msmt17.pth').is_file():
+                orden.append('--cruces-largos')
             ambiente = dict(os.environ, PYTHONIOENCODING='utf-8', OMP_NUM_THREADS=os.environ.get('OMP_NUM_THREADS', '3'))
             with (carpeta / 'proceso.log').open('w', encoding='utf-8') as log, subprocess.Popen(
                 orden, cwd=PROYECTO, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding='utf-8', errors='replace',
             ) as proceso:
                 log.write(json.dumps(dict(video=ruta.name, inicio=inicio, duracion=duracion,
-                                          punto=punto, ocr=ocr, sam2=sam2), ensure_ascii=False) + '\n')
+                                          punto=punto, ocr=ocr), ensure_ascii=False) + '\n')
                 log.flush()
                 with closing(proceso.stdout) as lineas:
                     for linea in lineas:
@@ -258,7 +256,7 @@ class Peticion(BaseHTTPRequestHandler):
                 if (not isfinite(duracion) or duracion < 0 or len(punto) != 2
                         or not all(0 <= valor < 1 for valor in punto)):
                     raise ValueError('Revisá la duración y seleccioná un jugador.')
-                if any(type(datos[k]) is not bool for k in ('ocr', 'sam2')):
+                if type(datos.get('ocr')) is not bool:
                     raise ValueError('Opciones de análisis inválidas.')
                 nombre = datos.get('nombre', '')
                 if not isinstance(nombre, str):
@@ -280,7 +278,7 @@ class Peticion(BaseHTTPRequestHandler):
                     self.app.trabajos[id_trabajo] = dict(estado='procesando', progreso=0,
                                                          mensaje='Analizando el video…')
                     Thread(target=self.app.procesar, args=(id_trabajo, video, inicio, duracion,
-                           punto, datos['ocr'], datos['sam2'], nombre), daemon=True).start()
+                           punto, datos['ocr'], nombre), daemon=True).start()
                 self.responder({'id': id_trabajo}, 202)
             else:
                 self.send_error(404)

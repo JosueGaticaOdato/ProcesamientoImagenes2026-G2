@@ -15,8 +15,8 @@ from deteccion.lector_dorsal import LectorDorsal
 from deteccion.regiones_apariencia import recortes_persona
 from equipos.uniformes_partido import uniforme_blanco_central
 from interfaz.presentacion_individual import agregar_mapa, resaltar_jugador
-from identidad.reconciliacion_pistas import (enlazar_pista_tras_cruce, reanudar_desde_dorsal,
-                                 reanudar_pista_ocluida, resolver_cruces, resolver_tramos)
+from identidad.reconciliacion_pistas import (enlazar_pista_tras_cruce, reanudar_pista_ocluida,
+                                 resolver_cruces, resolver_tramos)
 from identidad.recuperacion_dorsal import (
     caja, confirmar_dorsal_recuperado, completar_lecturas, observaciones_refinadas,
     recuperar_por_dorsal, tramos_por_pista, verdadero,
@@ -28,7 +28,7 @@ from equipos.uniformes import UniformesVideo
 
 def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero, total,
                         lector=None, referencias=(), excluir_inferior=0., camara_fija=False,
-                        omitir_sin_mejora=True, sam2_device=None, pistas_locales=(), uniformes=None,
+                        omitir_sin_mejora=True, dispositivo_reid='cpu', pistas_locales=(), uniformes=None,
                         reid_cruces=False, cruces_largos=False, nombre_jugador=None,
                         identidad_estricta=False):
     """Reexamina las observaciones guardadas y renderiza el resultado aceptado."""
@@ -83,61 +83,6 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
             if dorsal is None:
                 dorsal = confirmar_dorsal_recuperado(observaciones, leer, fps)
             observaciones.update(recuperar_por_dorsal(pistas_locales, observaciones, metricas, fps, dorsal, leer))
-        sin_ancla_dorsal = identidad_estricta and dorsal is None
-        if sam2_device is not None:
-            from identidad.recuperacion_sam2 import buscar_reapariciones, reanclar_pista_por_indumentaria, rellenar_sam2
-            pistas_por_frame = defaultdict(list)
-            for pista in pistas_locales:
-                pistas_por_frame[int(pista['frame'])].append(pista)
-            recuperadas = rellenar_sam2(cap, fps, origen, observaciones, metricas, primero, total,
-                                         sam2_device, pistas_por_frame=pistas_por_frame, uniformes=uniformes,
-                                         solo_huecos_cerrados=identidad_estricta)
-            observaciones.update(recuperadas)
-            equipo = next((str(f['equipo_bloqueado']) for f in observaciones.values()
-                           if int(f['id']) == elegido and verdadero(f.get('dorsal_verificado'))
-                           and f.get('dorsal_consenso') == dorsal), None)
-            if equipo is None:
-                equipo = next((str(f['equipo_bloqueado']) for f in observaciones.values()
-                               if int(f['id']) == elegido and str(f['equipo_bloqueado']) in ('0', '1')), None)
-            semillas = {} if sin_ancla_dorsal else buscar_reapariciones(
-                cap, fps, origen, observaciones, metricas, primero, total,
-                lector, equipo, dorsal, elegido, sam2_device, uniformes=uniformes,
-                apariencia_larga=cruces_largos)
-            if identidad_estricta:
-                semillas = {i: f for i, f in semillas.items() if f['origen'] == 'redeteccion_dorsal'}
-            if cruces_largos and not dorsal and not sin_ancla_dorsal:
-                semillas.update(reanclar_pista_por_indumentaria(
-                    cap, fps, origen, {**observaciones, **semillas}, metricas, primero, total,
-                    pistas_por_frame, sam2_device))
-            if semillas and identidad_estricta:
-                observaciones.update(semillas)
-                observaciones.update(reanudar_desde_dorsal(
-                    pistas_locales, observaciones, metricas, fps, dorsal, corroborar_equipo))
-            elif semillas:
-                observaciones.update(semillas)
-                continuidad = resolver_tramos(pistas_locales, observaciones, metricas, fps, dorsal)
-                anclas_dorsal = {i for i, f in semillas.items() if f['origen'] == 'redeteccion_dorsal'}
-                anteriores = rellenar_sam2(cap, fps, origen, observaciones, metricas, primero, total,
-                                            sam2_device, anclas=anclas_dorsal, reverso=True,
-                                            pistas_por_frame=pistas_por_frame, uniformes=uniformes)
-                observaciones.update(anteriores)
-                recuperadas.update(anteriores)
-                anclas_sam2 = set(semillas)
-                if any(f['origen'] == 'redeteccion_apariencia_indumentaria' for f in semillas.values()):
-                    observaciones.update({i: f for i, f in continuidad.items() if i not in observaciones})
-                    anclas_sam2.update(continuidad)
-                nuevas = rellenar_sam2(cap, fps, origen, observaciones, metricas, primero, total,
-                                        sam2_device, anclas=anclas_sam2, pistas_por_frame=pistas_por_frame,
-                                        uniformes=uniformes)
-                observaciones.update(nuevas)
-                recuperadas.update(nuevas)
-                observaciones.update({i: f for i, f in continuidad.items() if i not in observaciones})
-                observaciones.update(reanudar_desde_dorsal(
-                    pistas_locales, observaciones, metricas, fps, dorsal, corroborar_equipo))
-            por_numero = sum(f['origen'] == 'redeteccion_dorsal' for f in semillas.values())
-            print(f'SAM2: {len(recuperadas)} cuadros; '
-                  f'redetecciones por dorsal: {por_numero}; por apariencia: {len(semillas) - por_numero}.',
-                  flush=True)
         similitud_cruce = None
         if reid_cruces:
             from identidad.reidentificacion_osnet import RUTA_PESOS, Reidentificador
@@ -162,7 +107,7 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
                     if any(r is None for r in recortes):
                         return None
                     if modelo_cruce is None:
-                        modelo_cruce = Reidentificador(sam2_device or 'cpu')
+                        modelo_cruce = Reidentificador(dispositivo_reid)
                     return modelo_cruce.extraer(recortes)
 
                 @lru_cache(maxsize=192)
@@ -295,7 +240,6 @@ if __name__ == '__main__':
     parser.add_argument('--trayectorias', required=True, type=Path)
     parser.add_argument('--id', required=True, type=int)
     parser.add_argument('--salida', required=True, type=Path)
-    parser.add_argument('--sam2', action='store_true', help='Rellenar huecos con SAM 2.1 Tiny')
     parser.add_argument('--sin-ocr', action='store_true', help='Refinar sin leer dorsales')
     parser.add_argument('--cruces-largos', action='store_true', help='Probar recuperacion extendida con OSNet')
     args = parser.parse_args()
@@ -316,14 +260,10 @@ if __name__ == '__main__':
     if not propios or not metricas:
         parser.error('El CSV no contiene cuadros del ID indicado.')
     referencias = cargar_referencias(args.video)
-    sam2_device = None
-    if args.sam2:
-        import torch
-        sam2_device = 'cuda' if torch.cuda.is_available() else 'cpu'
     resultado = refinar_exportacion(
         args.video, args.salida, filas, metricas, args.id, float(metricas[0]['segundo_video']),
         min(propios), int(metricas[-1]['frame']) + 1, lector=LectorDorsal(activo=not args.sin_ocr),
         referencias=referencias, excluir_inferior=.15 if referencias else 0.,
-        omitir_sin_mejora=False, sam2_device=sam2_device, pistas_locales=pistas, uniformes=uniformes,
+        omitir_sin_mejora=False, pistas_locales=pistas, uniformes=uniformes,
         reid_cruces=True, cruces_largos=args.cruces_largos)
     print('Cuadros con jugador, observaciones recuperadas y dorsal:', resultado)

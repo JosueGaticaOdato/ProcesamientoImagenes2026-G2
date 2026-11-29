@@ -41,7 +41,6 @@ MODO_INDIVIDUAL = False
 CAMARA_FIJA = False
 EXCLUIR_FRANJA_INFERIOR = None
 CALIBRACION_INDIVIDUAL = None
-USAR_SAM2 = False
 SELECCION_INDIVIDUAL = None
 NOMBRE_JUGADOR = ''
 AVANCE_WEB = False
@@ -96,7 +95,6 @@ if __name__ == '__main__':
     if opciones.excluir_franja_inferior is not None:
         EXCLUIR_FRANJA_INFERIOR = opciones.excluir_franja_inferior / 100
     CALIBRACION_INDIVIDUAL = opciones.calibracion
-    USAR_SAM2 = opciones.sam2
     CRUCES_LARGOS = opciones.cruces_largos
     if opciones.segundos is not None:
         SEGUNDOS_PROCESAR = opciones.segundos
@@ -638,7 +636,7 @@ def procesar_video():
                 VIDEO, SALIDA, trayectorias, diagnostico, id_seleccionado,
                 SEGUNDO_INICIO, inicio_exportacion, contador, lector=lector_dorsal,
                 referencias=referencias, excluir_inferior=excluir, camara_fija=CAMARA_FIJA,
-                sam2_device=DEVICE if USAR_SAM2 else None, pistas_locales=pistas_locales,
+                dispositivo_reid=DEVICE, pistas_locales=pistas_locales,
                 uniformes=uniformes, reid_cruces=USAR_REID, cruces_largos=CRUCES_LARGOS,
                 nombre_jugador=NOMBRE_JUGADOR, identidad_estricta=True)
             if refinado is not None:

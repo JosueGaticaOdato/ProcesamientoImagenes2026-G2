@@ -48,8 +48,7 @@ Hasta el final, desde el segundo 23:
 ```
 
 El detector principal usa los pesos oficiales `yolo11s.pt`. Preparalos localmente
-en `version2/`. Para habilitar el refinado SAM2, colocá también `sam2.1_t.pt`
-en esa carpeta. Los pesos de OSNet están en `modelos/osnet_x025_msmt17.pth` y su
+en `version2/`. Los pesos de OSNet están en `modelos/osnet_x025_msmt17.pth` y su
 arquitectura y licencia en `vendor/`. EasyOCR y SigLIP pueden descargar sus modelos
 al utilizarse por primera vez.
 
@@ -76,7 +75,7 @@ Durante la primera pasada, el visor muestra el último cuadro procesado, su tiem
 Abrí la pantalla de configuración desde `TPFinal`:
 
 ```powershell
-python version2/main.py --interfaz --sam2 --cruces-largos
+python version2/main.py --interfaz --cruces-largos
 ```
 
 Elegí el video, verificá el cuadro inicial con **Ver cuadro** e indicá la duración en segundos o marcá **Hasta el final**. Elegí dónde guardar el MP4 y tocá **Elegir jugador**. El análisis empieza en el segundo indicado. El MP4 individual empieza en el cuadro donde seleccionaste al jugador.
@@ -140,36 +139,13 @@ Cuando una redetección por dorsal coincide inequívocamente con una caja de
 BoT-SORT, se extiende la observación hacia ambos lados. Esas cajas aparecen
 como `continuidad_dorsal` y las zonas ambiguas conservan sus huecos.
 
-El refinado también contrasta las cajas candidatas desde ambos extremos de un
-hueco corto. Si hay compañeros cercanos con identidad confirmada en ambos
-extremos, evalúa hasta cuatro identidades sin compartir una caja. Combina
-movimiento, OSNet y el apoyo de la silueta SAM2 del seleccionado cuando está
-disponible. La calibración combina vistas recientes del piso en un mosaico de
-referencias y las descarta al cambiar de plano.
-
-Para probar **SAM 2.1 Tiny** en los huecos del jugador, agregá `--sam2`.
-Usa una observación existente como referencia y compara la silueta propagada
-con OSNet. El CSV indica qué cuadros aportó SAM2. La prueba se ejecuta
-después de la selección y puede tardar más en CPU.
-Si el jugador se pierde y tiene dorsal confirmado, con `--verificar-dorsales`
-se vuelve a buscar con YOLO. Tres lecturas compatibles del mismo equipo y
-dorsal permiten reiniciar SAM2 con el mismo ID lógico.
-Las lecturas de cuadros superpuestos pueden contribuir al consenso. La
-máscara se reinicia usando un cuadro limpio.
-Para pérdidas breves también se permite reanclar por apariencia corporal y
-posición, con tres detecciones compatibles y margen frente a otros jugadores.
-SAM2 compara varias vistas limpias del elegido con OSNet.
-En los giros también compara medias, zapatillas y el lateral del short.
-La ropa inferior solo refuerza la asociación cuando coinciden varias partes
-visibles y la apariencia corporal sigue siendo compatible.
-Para el movimiento, proyecta la trayectoria con hasta cinco cuadros
-confiables y estima el paneo antes de comparar el recuadro nuevo.
-Al confirmar el dorsal otra vez, también puede revisar hasta dos segundos
-hacia atrás dentro del mismo plano. Así puede recuperar cuadros anteriores
-a la lectura, aunque el número todavía no se viera.
+El refinado revisa las pistas locales, las observaciones y los dorsales. Puede
+reanudar pistas o resolver tramos ambiguos con movimiento, equipo, apariencia y
+OSNet cuando sus pesos están instalados. El trazado de la cancha solo usa
+observaciones que pasan las validaciones geométricas.
 
 ```powershell
-python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --segundos 20 --verificar-dorsales --sam2 --salida jugador_20s_sam2.mp4
+python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --segundos 20 --verificar-dorsales --salida jugador_20s.mp4
 ```
 
 - Para `videorecortado2.mp4` se cargan automáticamente referencias del tramo

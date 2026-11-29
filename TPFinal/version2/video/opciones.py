@@ -29,8 +29,6 @@ def parsear_opciones(video, segundo_inicio):
                           help='Duracion en minutos desde --inicio; 0 sigue hasta el final')
     parser.add_argument('--sin-ocr', action='store_true', help='Prueba rapida sin lectura de dorsales')
     parser.add_argument('--verificar-dorsales', action='store_true', help='Validar identidad con consenso OCR, con presupuesto limitado')
-    parser.add_argument('--sam2', action='store_true',
-                        help='Refinar huecos del jugador seleccionado con SAM 2.1 Tiny')
     parser.add_argument('--siglip', action='store_true', help='Apariencia profunda; mucho mas lento en CPU')
     parser.add_argument('--sin-reid', action='store_true', help='Solo color y textura, sin OSNet')
     parser.add_argument('--cruces-largos', action='store_true',
@@ -59,8 +57,6 @@ def parsear_opciones(video, segundo_inicio):
         parser.error('--excluir-franja-inferior requiere --individual')
     if opciones.calibracion and not opciones.individual:
         parser.error('--calibracion requiere --individual')
-    if opciones.sam2 and not opciones.individual:
-        parser.error('--sam2 requiere --individual')
     if opciones.cruces_largos and (not opciones.individual or opciones.sin_reid or opciones.siglip):
         parser.error('--cruces-largos requiere --individual y OSNet activo')
     if opciones.interfaz:

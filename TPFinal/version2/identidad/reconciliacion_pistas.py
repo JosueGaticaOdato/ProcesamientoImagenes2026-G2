@@ -267,16 +267,12 @@ def resolver_cruces(pistas, anclas, metricas, fps, dorsal, otras_identidades=(),
         preferencias = []
         respaldos = []
         for j, candidatos in enumerate(camino[1:-1], 1):
-            mascara = anclas.get(cuadros[j], {})
-            apoyos = mascara.get('apoyo_mascara', {})
             colores = apariencia(partida + llegada, candidatos) if apariencia is not None and (rivales or largo) else None
             preferencia = np.zeros((len(partida), len(candidatos)), dtype=np.float32)
             identidad_visual = None
             if colores is not None:
                 preferencia += .20 * (1 - np.maximum(colores[:len(partida)], colores[len(partida):]))
                 identidad_visual = np.minimum(colores[0], colores[len(partida)])
-            if apoyos:
-                preferencia[0] += [.12 * (1 - apoyos.get(int(f['id_bytetrack']), 0.)) for f in candidatos]
             preferencias.append(preferencia)
             respaldos.append(identidad_visual)
         transiciones = []
@@ -290,15 +286,6 @@ def resolver_cruces(pistas, anclas, metricas, fps, dorsal, otras_identidades=(),
             escala = (derecha[:, 3] - derecha[:, 1])[None, :] / alto[:, None]
             transiciones.append(np.where((distancia <= min(.65, .35 * salto)) & (escala >= .72) & (escala <= 1.38),
                                          distancia + .3 * np.abs(1 - escala), np.inf))
-        for j in range(1, len(camino) - 1):
-            mascara = anclas.get(cuadros[j], {})
-            if str(mascara.get('origen', '')).startswith('sam2') and not rivales:
-                caja_mascara = coordenadas(mascara)
-                for k, fila in enumerate(camino[j]):
-                    apoyo = mascara.get('apoyo_mascara', {}).get(int(fila['id_bytetrack']))
-                    if apoyo is None:
-                        apoyo = SeguimientoJugadores.iou(coordenadas(fila), caja_mascara)
-                    transiciones[j - 1][:, k] += .08 * (1 - apoyo)
         estados = None
         if rivales:
             cantidad = len(partida)
@@ -340,23 +327,17 @@ def resolver_cruces(pistas, anclas, metricas, fps, dorsal, otras_identidades=(),
             raw_ancla = int(identidad['id_bytetrack'])
             if solo_misma_pista and raw != raw_ancla:
                 continue
-            if (raw_ancla >= 0 and raw_ancla == int(anclas[fin]['id_bytetrack']) != raw
-                    and anclas.get(i, {}).get('apoyo_mascara', {}).get(raw, 0.) < .85):
+            if raw_ancla >= 0 and raw_ancla == int(anclas[fin]['id_bytetrack']) != raw:
                 continue
-            if i in anclas and not str(anclas[i].get('origen', '')).startswith('sam2'):
+            if i in anclas:
                 continue
             caja = coordenadas(fila)
             superpuestas = [f for f in por_frame[i] if f is not fila
                             and SeguimientoJugadores.iou(caja, coordenadas(f)) > .35]
             if superpuestas:
-                apoyos = anclas.get(i, {}).get('apoyo_mascara', {})
-                apoyo = apoyos.get(int(fila['id_bytetrack']), 0.)
-                if apoyo < .70 or any(apoyo - apoyos.get(int(f['id_bytetrack']), 1.) < .25
-                                      for f in superpuestas):
-                    continue
-                fila = dict(fila, solape_parcial=True)
+                continue
             recuperadas[i] = dict(fila, id=identidad['id'], equipo_bloqueado=equipo,
-                                   origen='cruce_bidireccional', asignacion_conjunta=bool(rivales))
+                                   origen='cruce_reconciliado', asignacion_conjunta=bool(rivales))
     return recuperadas
 
 
