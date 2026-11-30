@@ -1,4 +1,4 @@
-"""Entrada compatible para video.procesamiento_video."""
+"""Punto de entrada de consola. Python ejecuta el coordinador de procesamiento de video ubicado en video/procesamiento_video.py."""
 import sys
 from runpy import run_module
 

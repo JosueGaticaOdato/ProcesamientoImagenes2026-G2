@@ -1,4 +1,4 @@
-"""Reconocimiento opcional de dorsales mediante un modelo PARSeq local."""
+"""Adaptador opcional para reconocer dorsales con PARSeq y pesos locales. Usa OpenCV para preparar imagenes y conecta con el modelo cuando sus archivos y dependencias estan disponibles."""
 
 import sys
 from pathlib import Path

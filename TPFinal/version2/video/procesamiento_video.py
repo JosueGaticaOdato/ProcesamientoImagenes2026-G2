@@ -1,4 +1,4 @@
-"""Coordina la detección, asociación, proyección y exportación del video."""
+"""Coordina lectura del video, deteccion, clasificacion de uniformes, asociacion de identidades, proyeccion y exportacion. Integra OpenCV, NumPy, PyTorch, YOLO de Ultralytics y modulos internos."""
 import cv2
 import base64
 import json

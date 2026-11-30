@@ -1,4 +1,4 @@
-"""Consenso temporal de lecturas OCR por trayectoria, independiente del ID asignado."""
+"""Acumula lecturas OCR por pista y confirma dorsales mediante evidencia temporal. Usa deque de la biblioteca estandar para conservar votos recientes y controlar su antiguedad."""
 from collections import deque
 
 

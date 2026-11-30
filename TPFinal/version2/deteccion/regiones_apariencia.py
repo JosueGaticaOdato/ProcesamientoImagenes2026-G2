@@ -1,4 +1,4 @@
-"""Recortes proporcionales y descriptores de apariencia a resolución nativa."""
+"""Extrae recortes de cuerpo, cabeza, torso, pantalon, medias y calzado y calcula descriptores visuales. Usa OpenCV, NumPy y Pillow para procesar imagen, color y textura."""
 import cv2
 import numpy as np
 from PIL import Image

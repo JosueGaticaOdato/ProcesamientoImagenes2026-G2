@@ -1,4 +1,4 @@
-"""Argumentos de línea de comandos y configuración del intervalo."""
+"""Define y valida opciones de linea de comandos para video, intervalo y modos de analisis. Usa argparse y utilidades matematicas estandar de Python."""
 import argparse
 from math import isfinite
 

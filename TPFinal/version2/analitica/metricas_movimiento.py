@@ -1,4 +1,4 @@
-"""Resumen de distancia, velocidad y permanencia a partir de las observaciones aceptadas."""
+"""Resume distancia, velocidad, tiempo observado y permanencia por zonas. Usa NumPy para recorrer la ocupacion de cancha y produce datos serializables en JSON."""
 import numpy as np
 
 

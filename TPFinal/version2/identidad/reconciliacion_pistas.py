@@ -1,4 +1,4 @@
-"""Asocia tramos con evidencia confirmada sin cambiar la identidad seleccionada."""
+"""Reconcilia tramos de pistas usando movimiento, equipo, apariencia y dorsal. Usa NumPy y las reglas de asociacion de SeguimientoJugadores para resolver continuidades."""
 from collections import defaultdict
 from itertools import permutations
 

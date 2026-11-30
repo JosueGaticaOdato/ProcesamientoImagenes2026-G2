@@ -1,4 +1,4 @@
-"""Recuperación de pistas locales a partir de lecturas corroboradas del dorsal."""
+"""Recupera observaciones mediante dorsales corroborados en archivos de pistas y trayectorias. Usa CSV y estructuras estandar de Python, con NumPy para comparar cajas."""
 from collections import defaultdict
 
 import numpy as np

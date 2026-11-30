@@ -1,4 +1,4 @@
-"""Muestreo de uniformes en detecciones separadas al comienzo del intervalo."""
+"""Muestrea camisetas al inicio del intervalo y aprende perfiles de equipos. Usa OpenCV y NumPy junto con el detector de jugadores, filtros de cancha y UniformesVideo."""
 import cv2
 import numpy as np
 

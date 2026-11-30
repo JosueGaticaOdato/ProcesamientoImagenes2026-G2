@@ -1,4 +1,4 @@
-"""Compensacion economica de paneo y zoom con puntos del fondo."""
+"""Estima transformaciones entre cuadros para compensar paneo, zoom y cortes. Usa OpenCV para caracteristicas ORB y estimacion RANSAC; NumPy transforma cajas y puntos."""
 import cv2
 import numpy as np
 

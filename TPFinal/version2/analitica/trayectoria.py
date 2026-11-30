@@ -1,4 +1,4 @@
-"""Acumulación de posiciones métricas y visualización de los tramos observados."""
+"""Acumula posiciones proyectadas sobre la cancha y representa los segmentos observados. Usa NumPy y OpenCV para mantener datos, dibujar el recorrido y generar salidas JSON y mapas de calor."""
 import json
 
 import cv2

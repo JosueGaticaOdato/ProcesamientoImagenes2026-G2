@@ -1,4 +1,4 @@
-"""Rótulos y recuadros para la vista de todos los jugadores."""
+"""Dibuja cajas y rotulos de jugadores y equipos en la vista grupal. Usa OpenCV para representar anotaciones sobre cada cuadro."""
 import cv2
 
 COLOR_SIN_EQUIPO = (160, 160, 160)

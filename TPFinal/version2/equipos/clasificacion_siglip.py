@@ -1,4 +1,4 @@
-"""Descriptores SigLIP y aprendizaje alternativo de equipos con UMAP y K-means."""
+"""Implementa descriptores SigLIP y agrupamiento alternativo de equipos. Usa PyTorch y Transformers para el modelo, OpenCV y NumPy para imagenes y, opcionalmente, UMAP y K-means."""
 from pathlib import Path
 
 import cv2

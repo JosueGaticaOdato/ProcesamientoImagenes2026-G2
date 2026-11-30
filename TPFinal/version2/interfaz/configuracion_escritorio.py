@@ -1,4 +1,4 @@
-"""Selección interactiva del video y del intervalo de análisis."""
+"""Configura video, intervalo y opciones desde el escritorio. Usa Tkinter para controles y OpenCV para consultar cuadros y propiedades del video."""
 from math import isfinite
 from pathlib import Path
 

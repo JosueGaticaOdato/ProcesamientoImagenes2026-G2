@@ -1,4 +1,4 @@
-"""Representación de permanencia con suavizado gaussiano y escala de color Turbo."""
+"""Genera mapas de calor a partir de posiciones acumuladas. Usa NumPy para operar sobre la densidad y OpenCV para suavizarla y aplicar la paleta Turbo."""
 import cv2
 import numpy as np
 

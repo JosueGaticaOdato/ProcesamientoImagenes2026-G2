@@ -1,4 +1,4 @@
-"""Interfaz local de análisis de básquet. No requiere un servidor externo."""
+"""Implementa la aplicacion web local y coordina solicitudes de analisis. Usa el servidor HTTP estandar, JSON y archivos estaticos; inicia el procesamiento y sirve cuadros y resultados."""
 import argparse
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

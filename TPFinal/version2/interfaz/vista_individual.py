@@ -1,4 +1,4 @@
-"""Vista de un solo jugador sincronizada con su recorrido."""
+"""Gestiona la seleccion y presentacion cuadro a cuadro del jugador elegido junto con su recorrido. Usa OpenCV y NumPy y conecta la proyeccion de cancha con la vista."""
 import cv2
 import numpy as np
 

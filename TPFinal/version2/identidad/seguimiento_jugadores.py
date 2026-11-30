@@ -1,4 +1,4 @@
-"""Identidades persistentes con correlacion temporal y cupos por equipo."""
+"""Asocia detecciones con identidades logicas y mantiene historial, equipo y dorsal. Usa NumPy y asignacion lineal de SciPy; compara movimiento y apariencia y aplica compensacion de camara."""
 from collections import Counter, deque
 
 import numpy as np

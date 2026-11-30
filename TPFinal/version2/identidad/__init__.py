@@ -1,1 +1,1 @@
-"""Asociación, reidentificación y recuperación de jugadores."""
+"""Paquete de identidad. Reune asociacion temporal, reidentificacion visual y reconciliacion o recuperacion de pistas."""

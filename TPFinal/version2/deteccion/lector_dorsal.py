@@ -1,4 +1,4 @@
-"""Lectura de los dígitos visibles en el recorte del torso con EasyOCR."""
+"""Busca y lee digitos en recortes del torso. Usa OpenCV y NumPy para preparar imagenes y EasyOCR como motor OCR opcional; puede delegar a PARSeq."""
 import warnings
 from pickle import UnpicklingError
 

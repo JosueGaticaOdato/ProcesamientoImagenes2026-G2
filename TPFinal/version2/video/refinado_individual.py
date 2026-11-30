@@ -1,4 +1,4 @@
-"""Segunda pasada de exportación con pistas corroboradas por equipo y dorsal."""
+"""Realiza una pasada de refinado para revisar y reexportar el seguimiento individual con pistas corroboradas. Usa OpenCV, NumPy, CSV, JSON y modulos internos de identidad."""
 import argparse
 import csv
 import json

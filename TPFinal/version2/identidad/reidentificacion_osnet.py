@@ -1,4 +1,4 @@
-"""Extractor OSNet x0.25; pesos oficiales MSMT17, sin descargas en ejecucion."""
+"""Extrae vectores de apariencia para reidentificar jugadores. Usa PyTorch y OSNet x0.25 con pesos MSMT17 locales; OpenCV y NumPy preparan los recortes."""
 from pathlib import Path
 
 import cv2

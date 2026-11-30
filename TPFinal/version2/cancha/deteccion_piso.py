@@ -1,4 +1,4 @@
-"""Máscaras de color para delimitar el parquet y comprobar el apoyo."""
+"""Estima la region de parquet y verifica si las detecciones apoyan sobre la cancha. Usa OpenCV para mascaras HSV y contornos, y NumPy para coordenadas."""
 import cv2
 import numpy as np
 

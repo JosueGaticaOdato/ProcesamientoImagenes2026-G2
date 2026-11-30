@@ -1,4 +1,4 @@
-"""Proyeccion metrica del piso a partir de una referencia manual."""
+"""Calcula y actualiza la transformacion entre imagen y cancha. Usa OpenCV para homografias, flujo optico, ORB y RANSAC; NumPy maneja puntos y matrices."""
 from dataclasses import dataclass
 
 import cv2

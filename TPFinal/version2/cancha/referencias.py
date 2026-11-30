@@ -1,4 +1,4 @@
-"""Anclajes de cancha anotados por video, en coordenadas normalizadas."""
+"""Carga referencias de calibracion asociadas a un video. Usa JSON y pathlib para leer configuracion, OpenCV para imagenes y NumPy para coordenadas."""
 import hashlib
 import json
 from pathlib import Path

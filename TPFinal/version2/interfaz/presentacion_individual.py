@@ -1,4 +1,4 @@
-"""Presentacion del jugador y mapa, compartida entre la vista y el MP4."""
+"""Dibuja al jugador seleccionado y los elementos de su vista. Usa OpenCV y NumPy para componer imagenes y Pillow para rotulos con fuentes."""
 import cv2
 import numpy as np
 from functools import lru_cache

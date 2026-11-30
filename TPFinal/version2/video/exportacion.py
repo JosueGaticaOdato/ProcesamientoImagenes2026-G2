@@ -1,4 +1,4 @@
-"""Persistencia de las detecciones y diagnósticos de cada corrida."""
+"""Guarda metricas, trayectorias, pistas y configuracion de uniformes. Usa el modulo csv para tablas y json para diagnosticos y datos complementarios."""
 import csv
 import json
 

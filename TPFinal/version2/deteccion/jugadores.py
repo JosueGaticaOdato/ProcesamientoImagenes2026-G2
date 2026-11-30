@@ -1,4 +1,4 @@
-"""Detección de personas con YOLO y asociación local mediante Ultralytics Trackers."""
+"""Detecta personas y obtiene pistas locales entre cuadros. Usa YOLO de Ultralytics y sus trackers BoT-SORT o ByteTrack; OpenCV y NumPy apoyan el filtrado geometrico."""
 import cv2
 from ultralytics import YOLO
 

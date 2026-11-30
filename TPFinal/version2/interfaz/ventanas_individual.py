@@ -1,4 +1,4 @@
-"""Ventanas del modo individual con respaldo para OpenCV sin HighGUI."""
+"""Administra ventanas de seleccion y visualizacion individual. Usa OpenCV HighGUI para mostrar cuadros y capturar eventos del mouse, con manejo de entornos sin soporte grafico."""
 import cv2
 
 

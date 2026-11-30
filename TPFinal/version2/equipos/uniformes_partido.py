@@ -1,4 +1,4 @@
-"""Reglas de uniformes calibradas para el partido de referencia."""
+"""Clasifica camisetas con reglas de color calibradas para el partido de referencia. Usa OpenCV para analizar HSV y NumPy para calcular proporciones de pixeles."""
 import cv2
 import numpy as np
 

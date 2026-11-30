@@ -1,4 +1,4 @@
-"""Entrada compatible para interfaz.servidor_local."""
+"""Punto de entrada de la interfaz web local. Python delega el servidor HTTP y la aplicacion al modulo interfaz/servidor_local.py."""
 import sys
 from runpy import run_module
 

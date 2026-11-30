@@ -1,4 +1,4 @@
-"""Punto de entrada del análisis de video desde la raíz del proyecto."""
+"""Punto de entrada desde la raiz del proyecto. Usa pathlib y runpy para localizar y ejecutar el coordinador de video dentro de version2/."""
 
 from pathlib import Path
 from runpy import run_module

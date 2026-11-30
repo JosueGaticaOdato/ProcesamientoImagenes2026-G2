@@ -1,4 +1,4 @@
-"""Clasificación de uniformes ajustada al video a partir de recortes limpios."""
+"""Aprende y clasifica uniformes a partir del color central de las camisetas. Usa OpenCV para convertir colores a CIELAB y NumPy para calcular medianas y distancias."""
 import cv2
 import numpy as np
 

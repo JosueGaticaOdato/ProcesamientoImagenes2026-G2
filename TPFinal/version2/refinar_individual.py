@@ -1,4 +1,4 @@
-"""Entrada compatible para video.refinado_individual."""
+"""Punto de entrada para refinar una exportacion individual. Python delega la ejecucion al modulo video/refinado_individual.py."""
 import sys
 from runpy import run_module
 
