@@ -19,3 +19,5 @@ __pycache__/
 *.jpg
 *.png
 # Los pesos locales de YOLO y OSNet sí forman parte de esta versión.
+
+yolo26x.pt

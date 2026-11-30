@@ -16,5 +16,7 @@
 
 # Pesos descargables que se preparan localmente.
 /version2/yolo11s.pt
+/version2/yolo26x.pt
 /version2/sam2.1_t.pt
 /version2/modelos/parseq_local/
+

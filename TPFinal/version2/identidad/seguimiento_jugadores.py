@@ -87,31 +87,19 @@ class SeguimientoJugadores:
         continuidad = (deteccion['raw_id'] >= 0 and deteccion['raw_id'] == ultimo['raw_id']
                        and frame == ultimo['frame'] + 1)
         consecutiva = continuidad and frame - ultimo['frame'] == 1
-        dorsal = self.dorsal_confirmado(track)
-        if (dorsal is not None and deteccion.get('dorsal_verificado')
-                and deteccion.get('dorsal') != dorsal):
-            return False
-        if (track['equipo'] in (0, 1) and deteccion.get('equipo_fuerte')
-                and deteccion.get('equipo') != track['equipo']):
-            return False
         propio = self.similitud_reid(track, deteccion)
+        if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .86):
+            return False
+        if consecutiva and self.continuidad_limpia_del_elegido(track, deteccion, frame):
+            return True
+        if propio is None:
+            return consecutiva
         rivales = [self.similitud_reid(t, deteccion) for t in self.tracks
                    if t is not track and t['id'] is not None and t['equipo'] == track['equipo']]
         rival = max((s for s in rivales if s is not None), default=-1.)
-        limpia = consecutiva and self.continuidad_limpia_del_elegido(track, deteccion, frame)
-        if limpia:
-            if propio is None:
-                return True
-            return propio >= .72 and propio - rival >= .02
-        if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .86):
-            return False
-        if propio is None:
-            # Sin descriptor de apariencia, aceptar solo una continuidad visual
-            # realmente limpia; el ID local por sí solo puede cambiar de jugador.
-            return False
         if consecutiva:
-            return propio >= .77 and propio - rival >= .04
-        return propio >= .86 and propio - rival >= .06
+            return propio >= .77 or rival - propio < .08
+        return propio - rival >= .045
 
     def separar_elegido_del_fondo(self, track, detecciones, frame):
         """Recupera la caja del primer plano cuando el tracker mezcla jugadores."""
@@ -383,28 +371,19 @@ class SeguimientoJugadores:
 
     def reaparicion_prioritaria(self, track, candidato, equipo, frame):
         if (track['id'] != self.id_prioritario or track['equipo'] != equipo
-                or equipo not in (0, 1)):
+                or not track.get('espacio_valido', True)):
             return False
-        espacio_valido = track.get('espacio_valido', True)
         ultima = track['historia'][-1]
         gap = frame - ultima['frame']
         if not 4 <= gap <= 2 * self.memoria:
             return False
-        # Después de un corte o cambio de plano, las coordenadas anteriores ya
-        # no son comparables. En ese caso exigir una secuencia más larga y fuerte.
-        cerca = espacio_valido and gap <= max(8, self.memoria // 2)
+        cerca = gap <= max(8, self.memoria // 2)
         cantidad = 3 if cerca else 5
         muestras = list(candidato['historia'])[-cantidad:]
         if [m['frame'] for m in muestras] != list(range(frame - cantidad + 1, frame + 1)):
             return False
         raw = muestras[-1]['raw_id']
-        if raw < 0 or any(m['raw_id'] != raw or m.get('ocluido')
-                          or m.get('equipo') != equipo for m in muestras):
-            return False
-        if sum(bool(m.get('equipo_fuerte')) for m in muestras) < cantidad - 1:
-            return False
-        propietario_raw = self.propietarios_raw.get(raw)
-        if propietario_raw is not None and propietario_raw != track['id']:
+        if raw < 0 or any(m['raw_id'] != raw or m.get('ocluido') for m in muestras):
             return False
         similitudes = [self.similitud_reid(track, m) for m in muestras]
         minimo, promedio = (.83, .89) if cerca else (.90, .94)
@@ -414,20 +393,6 @@ class SeguimientoJugadores:
         color = np.mean([np.minimum(ultima['histograma'], m['histograma']).sum() for m in muestras])
         if color < (.55 if cerca else .65):
             return False
-        dorsal = self.dorsal_confirmado(track)
-        if dorsal is not None and any(m.get('dorsal_verificado')
-                                      and m.get('dorsal') != dorsal for m in muestras):
-            return False
-        actual = np.mean([m['reid'] for m in muestras], axis=0)
-        actual /= max(float(np.linalg.norm(actual)), 1e-8)
-        rival_similitudes = [self.similitud_reid(t, {'reid': actual}) for t in self.tracks
-                             if t is not track and t['id'] is not None
-                             and t['equipo'] == equipo and t.get('espacio_valido', True)]
-        rival = max((s for s in rival_similitudes if s is not None), default=-1.)
-        if float(np.mean(similitudes)) - rival < (.06 if cerca else .08):
-            return False
-        if not espacio_valido:
-            return True
         box = ultima['box']
         alto = max(1., box[3] - box[1])
         centro = self.centro(box)
