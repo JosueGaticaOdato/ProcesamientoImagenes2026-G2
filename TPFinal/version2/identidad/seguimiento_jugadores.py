@@ -292,14 +292,7 @@ class SeguimientoJugadores:
         if dorsal_a is not None and dorsal_b is not None and dorsal_a != dorsal_b:
             return 1000.0
         mismo_dorsal = dorsal_a is not None and dorsal_a == dorsal_b
-        frame_actual = b[-1].get('frame', -1)
-        reaparicion_elegido = (
-            self.verificar_elegido
-            and reservado['id'] == self.id_prioritario
-            and self.reaparicion_prioritaria(reservado, candidato, equipo, frame_actual)
-        )
-        if (not mismo_dorsal and not reaparicion_elegido
-                and not self.evidencia_del_elegido(reservado, b[-1], frame_actual)):
+        if not mismo_dorsal and not self.evidencia_del_elegido(reservado, b[-1], b[-1].get('frame', -1)):
             return 1000.
         if not mismo_dorsal and self.salto_a_pista_ajena(reservado, b[-1], b[-1].get('frame', -1)):
             return 1000.
@@ -389,11 +382,8 @@ class SeguimientoJugadores:
         muestras = list(candidato['historia'])[-cantidad:]
         if [m['frame'] for m in muestras] != list(range(frame - cantidad + 1, frame + 1)):
             return False
-        # ByteTrack suele asignar otro ID crudo cuando reaparece tras una
-        # oclusion. La pista candidata ya es temporalmente continua; usar el
-        # raw_id como requisito impediria recuperar justamente esos casos.
-        if any(m['raw_id'] < 0 or m.get('ocluido') or m.get('equipo') != equipo
-               for m in muestras):
+        raw = muestras[-1]['raw_id']
+        if raw < 0 or any(m['raw_id'] != raw or m.get('ocluido') for m in muestras):
             return False
         similitudes = [self.similitud_reid(track, m) for m in muestras]
         minimo, promedio = (.83, .89) if cerca else (.90, .94)
@@ -479,7 +469,7 @@ class SeguimientoJugadores:
                 return 1000.
         return self.costo(track, dict(deteccion, raw_id=-1), frame)
 
-    def continuidad_prioritaria(self, track, deteccion, frame, validar_costo=True):
+    def continuidad_prioritaria(self, track, deteccion, frame):
         if not track.get('espacio_valido', True):
             return None
         historial = track['historia']
@@ -490,10 +480,9 @@ class SeguimientoJugadores:
             return None
         if not 1 <= dt <= min(15, max(6, self.memoria // 5)):
             return None
-        equipo_opuesto_fuerte = (
-            track['equipo'] is not None and deteccion['equipo'] is not None
-            and track['equipo'] != deteccion['equipo'] and deteccion.get('equipo_fuerte')
-        )
+        if (track['equipo'] is not None and deteccion['equipo'] is not None
+                and track['equipo'] != deteccion['equipo'] and deteccion.get('equipo_fuerte')):
+            return None
         dorsal = self.dorsal_confirmado(track)
         if dorsal is not None and deteccion.get('dorsal_verificado') and deteccion.get('dorsal') != dorsal:
             return None
@@ -514,19 +503,10 @@ class SeguimientoJugadores:
             if (dt > 2 or deteccion.get('solape', 1.) > .28
                     or frame - limpia > 3 or self.iou(anterior, box) < .5 or color < .68):
                 return None
-        elif ((dt > 5 and reid is not None and reid < .82)
-              or (reid is not None and reid < .72)
-              or (dt > 5 and reid is None and color < .60)):
-            return None
-        # En una oclusion, el clasificador de uniforme puede cambiar de equipo
-        # aunque ByteTrack conserve la misma persona. Aceptar ese caso solo si
-        # el mismo raw_id, la geometria y el color siguen apoyando la continuidad.
-        if equipo_opuesto_fuerte and color < (.68 if deteccion.get('ocluido') else .60):
+        elif (dt > 5 and (reid is None or reid < .82)) or (reid is not None and reid < .72):
             return None
         if color < .43:
             return None
-        if not validar_costo:
-            return 0.
         costo = self.costo(track, deteccion, frame)
         return costo if costo < .60 else None
 
@@ -570,13 +550,9 @@ class SeguimientoJugadores:
                     return 1000.0
                 distancia = np.linalg.norm(self.centro(track['historia'][-1]['box']) - self.centro(deteccion['box']))
                 return .02 + .01 * min(2., distancia / max(40., deteccion['box'][3]-deteccion['box'][1]))
-        continuidad_del_elegido = (
-            self.verificar_elegido and track['id'] == self.id_prioritario
-            and self.continuidad_prioritaria(track, deteccion, frame, validar_costo=False) is not None
-        )
         if self.salto_a_pista_ajena(track, deteccion, frame):
             return 1000.
-        if not continuidad_del_elegido and not self.evidencia_del_elegido(track, deteccion, frame):
+        if not self.evidencia_del_elegido(track, deteccion, frame):
             return 1000.
         if not track.get('espacio_valido', True):
             return 1000.0
@@ -861,7 +837,7 @@ class SeguimientoJugadores:
                     libre = next((k for k in cupos[equipo] if k not in usados), None)
                     esperando_reid = any(t['id'] is not None and t['equipo'] == equipo
                                          and not t.get('espacio_valido', True) for t in self.tracks)
-                    if (self.conservador or self.verificar_elegido) and track['id'] is None:
+                    if self.conservador and track['id'] is None:
                         if libre is None and equipo in (0, 1):
                             libre = max(usados | {12}) + 1
                         # Si el candidato podria ser una identidad ausente, esperar

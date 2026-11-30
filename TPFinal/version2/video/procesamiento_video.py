@@ -23,7 +23,7 @@ from video.exportacion import guardar_diagnostico
 from identidad.reidentificacion_osnet import Reidentificador, RUTA_PESOS
 from deteccion.consenso_dorsales import ControlDorsales
 from interfaz.vista_individual import VistaIndividual
-from interfaz.presentacion_individual import resaltar_jugador
+from interfaz.presentacion_individual import agregar_mapa, resaltar_jugador
 from cancha.referencias import cargar_referencias
 from video.refinado_individual import refinar_exportacion
 from identidad.reconciliacion_pistas import fila_pista
@@ -78,7 +78,7 @@ SEGUNDOS_PROCESAR = 12
 # ==========================================
 
 # Muestra los bordes de la cancha detectados en el video de salida.
-DEBUG_BORDES_CANCHA = False
+DEBUG_BORDES_CANCHA = True
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # Evitar competencia entre los pools de OpenCV y PyTorch durante la inferencia.
@@ -196,10 +196,9 @@ def procesar_video():
     # HISTORIALES
     # ======================================
 
-    # En modo individual, activar los controles conservadores de evidencia
-    # para que la identidad elegida no se reasigne silenciosamente al cruzarse.
-    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)),
-                                       verificar_elegido=MODO_SELECCION)
+    # La asociacion de identidades es la misma en modo grupal e individual.
+    # La seleccion individual solo filtra que jugador se dibuja y se analiza.
+    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)))
     vista_individual = None
     if MODO_SELECCION:
         try:
@@ -297,7 +296,7 @@ def procesar_video():
             cancha = cancha_estable.reshape(-1, 1, 2)
         elif plano_cercano:
             cancha = None
-        if DEBUG_BORDES_CANCHA and not MODO_INDIVIDUAL and cancha is not None and len(cancha) >= 3:
+        if DEBUG_BORDES_CANCHA and not vista_individual and cancha is not None and len(cancha) >= 3:
             cancha_dibujo = np.round(cancha).astype(np.int32)
             cv2.polylines(
                 imagen,
@@ -516,9 +515,6 @@ def procesar_video():
             if not continuar:
                 break
             id_seleccionado = getattr(vista_individual, 'pista', None)
-            # La lógica de reidentificación usa este ID para priorizar y
-            # proteger la identidad seleccionada tras oclusiones/pérdidas.
-            seguimiento.id_prioritario = id_seleccionado
             if writer is None and id_seleccionado is not None:
                 writer = cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
                 if not writer.isOpened():
@@ -587,6 +583,8 @@ def procesar_video():
             vista_individual.registrar(contador, cambio_de_plano=diagnostico[-1]['cambio_de_plano'])
             jugador = vista_individual.jugador_para_video()
             imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR)
+            if vista_individual.id is not None:
+                agregar_mapa(imagen, vista_individual.recorrido.lienzo)
         if writer is not None:
             if contador % max(1, int(fps * 3)) == 0:
                 cv2.imwrite(str(carpeta_diagnostico / f'frame_{contador:06d}.jpg'), imagen)
