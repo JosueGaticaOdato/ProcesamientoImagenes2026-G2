@@ -198,7 +198,10 @@ def procesar_video():
 
     # La asociacion de identidades es la misma en modo grupal e individual.
     # La seleccion individual solo filtra que jugador se dibuja y se analiza.
-    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)))
+    seguimiento = SeguimientoJugadores(
+        ventana=10, memoria=max(10, int(fps * 3)),
+        conservador=MODO_SELECCION, verificar_elegido=MODO_SELECCION,
+    )
     vista_individual = None
     if MODO_SELECCION:
         try:
@@ -515,6 +518,7 @@ def procesar_video():
             if not continuar:
                 break
             id_seleccionado = getattr(vista_individual, 'pista', None)
+            seguimiento.id_prioritario = id_seleccionado
             if writer is None and id_seleccionado is not None:
                 writer = cv2.VideoWriter(SALIDA, fourcc, fps, (ancho, alto))
                 if not writer.isOpened():
