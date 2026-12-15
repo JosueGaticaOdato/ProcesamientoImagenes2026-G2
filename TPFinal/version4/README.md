@@ -44,18 +44,26 @@ El bucle vive en `Corrida.procesar_cuadro`. Cada corrida tiene su captura, detec
 ## Qué analiza HSV
 
 - **Para clasificar el equipo con el preset azul y blanco**, se usa la camiseta. El recorte toma el 60 % central del ancho de la caja y va del 18 % al 55 % de su alto. Las reglas miden las proporciones de azul, blanco y gris y la mediana del brillo. Cuando hay un recorte válido del short, su brillo y proporción de blanco pueden descartar una clasificación contradictoria.
-- **Para comparar apariencia**, se guarda un histograma de tono y saturación de la camiseta. El descriptor rápido divide cada recorte válido en tres franjas horizontales y combina histogramas de tono, saturación y brillo con textura en escala de grises. Se aplica a camiseta, cuerpo, cabeza, shorts, lateral del short, medias y zapatillas, según su visibilidad.
-- **En el modo automático**, el equipo se asigna por la mediana del color central de la camiseta en CIELAB y su distancia a los perfiles aprendidos con K-means++. HSV sigue aportando al descriptor de apariencia.
+- **Para comparar apariencia**, el descriptor separa tres franjas horizontales y aplica una máscara elíptica por franja. Cuando la cancha respalda una muestra HSV tomada bajo los pies, descarta píxeles periféricos parecidos al piso y protege el centro del recorte.
+- Cada franja aporta un histograma H–S, un histograma de brillo, momentos de color HSV y textura LBP sobre V. Los momentos de H usan estadística circular, incluida la asimetría de los residuos respecto del tono medio. Los descriptores de camiseta, cuerpo, cabeza, shorts, medias y calzado se comparan por coseno.
+- La camiseta aporta además un histograma H–S ponderado, comparado mediante la afinidad de Bhattacharyya, y una paleta de hasta dos colores extraídos con K-means en HSV circular. La paleta guarda la proporción de cada color y se compara por distancia de transporte para aportar un costo acotado, incluso si los colores intercambian su orden.
+- **En el modo automático**, el equipo se asigna por la mediana del color central de la camiseta en CIELAB y su distancia a los perfiles aprendidos con K-means++. La mediana CIELAB usa el recorte central y excluye fondo periférico cuando se puede estimar. La paleta HSV aporta evidencia de asociación de pistas.
 
 ## Reapariciones en modo individual
 
-Si el jugador se pierde, cambia de ID local o cruza con otra persona, la vista queda en pausa. El ID lógico se valida de nuevo con tres cuadros claros consecutivos, descriptores OSNet recalculados y una diferencia suficiente frente a otros candidatos. Un dorsal confirmado del mismo equipo también permite reanudar. Con OSNet y OCR desactivados, el modo individual mantiene la continuidad visible y deja pendientes las reapariciones. El refinado conserva los huecos marcados como identidad pendiente.
+Si el jugador se pierde, cambia de ID local o cruza con otra persona, la vista queda en pausa. El ID lógico se valida de nuevo con tres cuadros claros consecutivos, descriptores OSNet recalculados y una diferencia suficiente frente a otros candidatos. Un dorsal confirmado del mismo equipo también permite reanudar. Con OSNet y OCR desactivados, el modo individual mantiene la continuidad visible y deja pendientes las reapariciones. El refinado conserva los huecos marcados como identidad pendiente. Una pista ya confirmada puede continuar durante un solape leve y breve si su caja sigue siendo inequívoca. Esos cuadros aparecen como solape parcial y quedan fuera de la galería y de las mediciones de cancha.
 
 Se compara el perfil de color por franjas entre la rodilla y el tobillo cuando la caja tiene resolución suficiente, las piernas se distinguen del piso y el solapamiento es bajo. Esto ayuda a distinguir medias de distinto largo o color. Una diferencia consistente frente a varias observaciones confiables puede frenar la asociación, incluso si BoT-SORT mantiene el mismo ID local. Un dorsal confirmado del mismo equipo se evalúa primero.
 
 Para distinguir el calzado se estima por separado su color en la parte inferior de la caja, si tiene suficiente resolución y se distingue del piso. La comparación requiere varias observaciones limpias y aporta una penalización acotada al costo de asociación.
 
 El diagnóstico por cuadro incluye la cantidad de perfiles y colores de calzado disponibles y de candidatos rechazados por esta evidencia. Si el perfil es insuficiente, la asociación usa las otras señales. Los rechazos se conservan en el CSV de pistas y durante el refinado.
+
+## Diagnóstico visual de identidad
+
+En modo individual, activá **Mostrar diagnóstico visual** junto a las opciones de cancha. La vista preliminar dibuja los candidatos principales sobre los cuadros originales. Cada caja muestra su ID local (`T`). Verde marca al jugador confirmado, celeste al candidato autorizado por la validación de reaparición, ámbar a un candidato evaluado por apariencia y gris a una detección sin puntaje de apariencia. Las cajas grises también indican descartes previos por el filtro de jugador, duplicados u otros filtros. El panel muestra el segundo original, la similitud OSNet propia y la del mejor rival conocido, los cuadros de confirmación y el motivo de descarte o espera. `YOLO / Evaluadas` indica cuántas cajas llegaron desde YOLO y cuántas pasaron a la validación de identidad.
+
+Al terminar, el reproductor permite alternar entre el video normal y el diagnóstico. `video_depuracion.mp4` muestra la primera pasada cuadro por cuadro. `reaparicion.jsonl` guarda una línea por cuadro con todos los candidatos evaluados, cajas, puntajes y decisiones de la validación y la asignación, incluida la afinidad HSV y la distancia de paletas cuando se comparan. Desde consola se activa con `--depurar-reaparicion` junto con `--individual`.
 
 ## Calibración de cancha
 

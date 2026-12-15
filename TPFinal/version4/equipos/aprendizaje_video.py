@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from cancha.deteccion_piso import obtener_contorno_cancha
+from deteccion.mascara_apariencia import estimar_fondo_hsv
 from deteccion.regiones_apariencia import recortar_camiseta
 from equipos.uniformes import UniformesVideo, color_central
 from identidad.seguimiento_jugadores import SeguimientoJugadores
@@ -32,7 +33,7 @@ def aprender_uniformes_video(cap, tramo, *, detector, tamano, dispositivo, filtr
             if any(j != k and SeguimientoJugadores.iou(box, otra) > .16 for k, otra in enumerate(cajas)):
                 continue
             camiseta = recortar_camiseta(frame, box)
-            color = color_central(camiseta)
+            color = color_central(camiseta, fondo=estimar_fondo_hsv(frame, box, cancha))
             if color is not None:
                 colores.append(color)
     return UniformesVideo.aprender(colores)

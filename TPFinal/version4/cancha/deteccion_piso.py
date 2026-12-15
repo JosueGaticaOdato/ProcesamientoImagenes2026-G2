@@ -33,17 +33,21 @@ def obtener_contorno_cancha(frame):
     puntos = cv2.boxPoints(rect).astype(np.float32) / escala
     return puntos.reshape(-1, 1, 2)
 
-def pies_sobre_piso(frame, box):
-    """Comprobar debajo de los pies: parquet o pintura roja de esta cancha."""
+def parche_bajo_pies(frame, box):
+    """Recorta una muestra inmediatamente debajo del apoyo estimado."""
     x1, y1, x2, y2 = map(int, box)
     alto, ancho = frame.shape[:2]
     centro = (x1 + x2) // 2
     radio = max(6, min(20, (x2 - x1) // 3))
     ya, yb = max(0, y2 + 2), min(alto, y2 + max(8, (y2 - y1) // 12))
-    if ya >= yb:
-        return False
-    parche = frame[ya:yb, max(0, centro-radio):min(ancho, centro+radio)]
-    if not parche.size:
+    xa, xb = max(0, centro - radio), min(ancho, centro + radio)
+    return frame[ya:yb, xa:xb] if ya < yb and xa < xb else None
+
+
+def pies_sobre_piso(frame, box):
+    """Comprobar debajo de los pies: parquet o pintura roja de esta cancha."""
+    parche = parche_bajo_pies(frame, box)
+    if parche is None:
         return False
     h, s, v = cv2.split(cv2.cvtColor(parche, cv2.COLOR_BGR2HSV))
     madera = (h >= 8) & (h <= 40) & (s >= 20) & (s <= 180) & (v >= 75)

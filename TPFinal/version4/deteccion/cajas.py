@@ -4,9 +4,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from deteccion.mascara_apariencia import estimar_fondo_hsv
 from deteccion.perfil_piernas import color_zapatillas, perfil_piernas
 from deteccion.regiones_apariencia import recortar_camiseta, recortes_persona
-from equipos.histograma_hsv import obtener_histograma_hsv
 from equipos.uniformes_partido import clasificar_uniforme_azul_blanco
 
 
@@ -31,11 +31,11 @@ class RecorteJugador:
     raw_id: int
     confianza: float
     camiseta: np.ndarray
-    histograma: np.ndarray
     regiones: dict
     solape: float
     perfil_piernas: np.ndarray | None = None
     color_zapatillas: np.ndarray | None = None
+    fondo_hsv: np.ndarray | None = None
 
     @property
     def ocluido(self):
@@ -64,9 +64,11 @@ def equipos_para_supresion(frame, cajas, uniformes, azul_blanco):
     return [equipo if fuerte else None for equipo, fuerte in clasificaciones]
 
 
-def preparar_recortes(frame, cajas, plano, indice, seguimiento, filtrar, uniformes, azul_blanco):
+def preparar_recortes(frame, cajas, plano, indice, seguimiento, filtrar, uniformes, azul_blanco, *, descartes=None):
     pendientes = []
     if plano.cercano:
+        if descartes is not None:
+            descartes.update((raw, 'primer_plano') for raw in cajas.ids)
         return [], list(zip(cajas.coordenadas, cajas.confianzas)), 0
     if not len(cajas.coordenadas):
         return [], pendientes, 0
@@ -74,20 +76,28 @@ def preparar_recortes(frame, cajas, plano, indice, seguimiento, filtrar, uniform
     equipos = equipos_para_supresion(frame, cajas.coordenadas, uniformes, azul_blanco)
     conservar = seguimiento.indices_sin_duplicados(cajas.coordenadas, cajas.confianzas, equipos)
     duplicados = len(cajas.ids) - len(conservar)
+    if descartes is not None:
+        indices = set(conservar)
+        descartes.update((raw, 'duplicada') for i, raw in enumerate(cajas.ids) if i not in indices)
     solapes = solapamientos(cajas.coordenadas[conservar])
     recortes = []
     for posicion, i in enumerate(conservar):
         caja, raw_id, confianza = cajas.coordenadas[i], cajas.ids[i], float(cajas.confianzas[i])
         if not seguimiento.conocido(raw_id, caja, indice) and not filtrar(caja, frame, plano.cancha):
+            if descartes is not None:
+                descartes[raw_id] = 'filtro_jugador'
             continue
         camiseta = recortar_camiseta(frame, caja)
         if camiseta is None:
+            if descartes is not None:
+                descartes[raw_id] = 'sin_camiseta'
             pendientes.append((caja, confianza))
             continue
         solape = float(solapes[posicion].max(initial=0.))
         perfil = perfil_piernas(frame, caja) if solape <= .12 else None
         calzado = color_zapatillas(frame, caja) if solape <= .12 else None
+        fondo = estimar_fondo_hsv(frame, caja, plano.cancha)
         recortes.append(RecorteJugador(
-            caja, raw_id, confianza, camiseta, obtener_histograma_hsv(camiseta),
-            recortes_persona(frame, caja, incluir_inferior=True), solape, perfil, calzado))
+            caja, raw_id, confianza, camiseta, recortes_persona(frame, caja, incluir_inferior=True),
+            solape, perfil, calzado, fondo))
     return recortes, pendientes, duplicados

@@ -1,4 +1,4 @@
-"""Extrae recortes de cuerpo, cabeza, torso, pantalon, medias y calzado y calcula descriptores visuales. Usa OpenCV y NumPy para procesar imagen, color y textura."""
+"""Extrae recortes de cuerpo, cabeza, torso, pantalon, medias y calzado. Usa OpenCV y NumPy para elegir recortes utilizables."""
 import cv2
 import numpy as np
 
@@ -41,20 +41,6 @@ def recortes_persona(frame, box, incluir_inferior=False):
     if incluir_inferior:
         salida.update(recortes_inferiores(persona, pies_visibles=y2 < h - 2))
     return salida
-
-def descriptor_rapido(bgr):
-    """Combina color y textura para comparar recortes entre cuadros."""
-    bloques = []
-    for franja in np.array_split(bgr, 3, axis=0):
-        hsv = cv2.cvtColor(franja, cv2.COLOR_BGR2HSV)
-        hist = cv2.calcHist([hsv], [0, 1], None, [12, 4], [0, 180, 0, 256]).ravel()
-        brillo = cv2.calcHist([hsv], [2], None, [8], [0, 256]).ravel()
-        gris = cv2.resize(cv2.cvtColor(franja, cv2.COLOR_BGR2GRAY), (8, 8))
-        textura = np.abs(cv2.Laplacian(gris, cv2.CV_32F)).ravel()
-        for vector in (hist, brillo, textura):
-            bloques.append(vector / max(float(np.linalg.norm(vector)), 1e-8))
-    vector = np.concatenate(bloques).astype(np.float32)
-    return vector / max(float(np.linalg.norm(vector)), 1e-8)
 
 
 def recortar_camiseta(frame, box):

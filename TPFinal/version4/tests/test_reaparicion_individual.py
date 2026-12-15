@@ -36,7 +36,7 @@ class ReaparicionIndividualTest(unittest.TestCase):
 
     def test_pierde_el_id_local_y_reanuda_al_mismo_jugador_tras_tres_vistas(self):
         self.assertTrue(self.visibles(1, deteccion(1)))
-        self.assertFalse(self.visibles(2, deteccion(2, solape=.16)))
+        self.assertFalse(self.visibles(2, deteccion(2, solape=.16), deteccion(2, raw=9, similitud=.70)))
         for frame in (3, 4, 5):
             self.assertFalse(self.visibles(frame, deteccion(frame, similitud=.66)))
         for frame in (6, 7):
@@ -46,7 +46,7 @@ class ReaparicionIndividualTest(unittest.TestCase):
 
     def test_giro_sin_cruce_conserva_la_continuidad_de_la_caja(self):
         self.assertTrue(self.visibles(1, deteccion(1, similitud=.70)))
-        self.assertFalse(self.visibles(2, deteccion(2, solape=.16, similitud=.70)))
+        self.assertFalse(self.visibles(2, deteccion(2, solape=.16, similitud=.70), deteccion(2, raw=9, similitud=.70)))
         self.assertFalse(self.visibles(3, deteccion(3, similitud=.70)))
 
     def test_cambio_de_postura_aislado_no_se_toma_como_perdida(self):
@@ -68,6 +68,22 @@ class ReaparicionIndividualTest(unittest.TestCase):
         self.assertFalse(self.visibles(3, deteccion(3, similitud=.75)))
         self.assertTrue(self.visibles(4, deteccion(4, similitud=.75)))
 
+    def test_solape_breve_con_caja_inequivoca_conserva_id_y_congela_la_galeria(self):
+        objetivo = self.seguimiento.elegido()
+        originales = len(objetivo['galeria'])
+        for frame in range(1, 8):
+            lejos = dict(deteccion(frame, raw=9), box=np.array([55., 20., 100., 120.]))
+            visible = self.visibles(frame, deteccion(frame, solape=.16), lejos)
+            self.assertTrue(visible[0]['ocluido'])
+            self.assertEqual(len(objetivo['galeria']), originales)
+        self.assertFalse(self.visibles(8, deteccion(8, solape=.16)))
+
+    def test_solape_breve_tolera_un_desplazamiento_moderado_de_camara(self):
+        caja_proyectada = self.seguimiento.elegido()['historia'][-1]['box']
+        caja_proyectada += np.array([-8.5, 0., -8.5, 0.])
+        visible = self.visibles(1, deteccion(1, solape=.168))
+        self.assertTrue(visible[0]['ocluido'])
+
     def test_dos_candidatos_parecidos_no_se_asocian_al_elegido(self):
         self.assertFalse(self.visibles(1))
         for frame in (2, 3, 4, 5):
@@ -85,6 +101,21 @@ class ReaparicionIndividualTest(unittest.TestCase):
         self.seguimiento.elegido()['dorsal_fijo'] = '22'
         self.assertFalse(self.visibles(1))
         self.assertTrue(self.visibles(2, deteccion(2, raw=9, dorsal='22')))
+
+    def test_la_traza_distingue_una_muestra_vieja_y_un_corte_de_camara(self):
+        guardia = self.seguimiento.reaparicion
+        guardia.diagnostico = True
+        self.assertFalse(self.visibles(1))
+        self.assertFalse(self.visibles(2, deteccion(2, fresca=False)))
+        self.assertEqual(guardia.traza.candidatos[4]['motivo'], 'vector_anterior')
+        self.assertEqual(guardia.traza.candidatos[4]['edad_osnet'], 1)
+        self.seguimiento.cambio_de_plano()
+        for frame in (3, 4):
+            self.assertFalse(self.visibles(frame, deteccion(frame)))
+        self.assertTrue(self.visibles(5, deteccion(5)))
+        self.assertEqual(guardia.traza.candidatos[4]['motivo'], 'reaparicion')
+        self.assertEqual(guardia.traza.candidatos[4]['asociacion'], 'corte_camara')
+        self.assertTrue(guardia.traza.candidatos[4]['evaluada_en_galeria'])
 
     def test_en_un_corte_se_reinicia_la_racha_de_comprobacion(self):
         self.assertFalse(self.visibles(1))

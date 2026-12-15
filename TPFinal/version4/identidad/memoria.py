@@ -2,6 +2,7 @@
 import numpy as np
 
 from deteccion.perfil_piernas import distancia_calzado, distancia_perfiles
+from identidad.similitud_color import diferencia_paletas
 
 
 DISTANCIA_PIERNA_CONTRADICTORIA = 23.
@@ -102,7 +103,12 @@ class MemoriaIdentidad:
         piernas = 0. if mismo_dorsal else self.penalizar_piernas(reservado, b[-1])
         if piernas >= 1000.:
             return piernas
-        indumentaria = piernas + (0. if mismo_dorsal else self.penalizar_calzado(reservado, b[-1]))
+        paleta = b[-1].get('paleta_camiseta')
+        diferencias = [diferencia_paletas(m['paleta_camiseta'], paleta)
+                       for m in a[-8:] if paleta is not None and m.get('paleta_camiseta') is not None
+                       and not m.get('ocluido')]
+        costo_paleta = .06 * min(diferencias) if diferencias else 0.
+        indumentaria = piernas if mismo_dorsal else piernas + self.penalizar_calzado(reservado, b[-1]) + costo_paleta
         actuales_reid = [m['reid'] for m in b if m.get('reid') is not None]
         similitud_profunda = None
         if actuales_reid:
@@ -161,6 +167,11 @@ class MemoriaIdentidad:
                         or self.reaparicion_prioritaria(t, candidato, equipo, frame)]
         puntuados = sorted([(self.costo_reidentificacion(t, candidato, equipo), t)
                             for t in perdidos], key=lambda par: par[0])
+        if self.reaparicion is not None and self.reaparicion.traza is not None:
+            for costo, t in puntuados:
+                if t['id'] == self.id_prioritario and self.autoriza_elegido(t, ultima):
+                    self.reaparicion.anotar(ultima['raw_id'], costo_galeria=float(costo) if costo < 1000. else None,
+                                            evaluada_en_galeria=True)
         usa_reid = any(m.get('reid') is not None for m in candidato['historia'])
         limite = (.105 if usa_reid else .065) if self.conservador else (.32 if usa_reid else .15)
         if not puntuados or puntuados[0][0] >= limite:

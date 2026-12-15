@@ -81,6 +81,7 @@
           <label class="opcion"><input type="checkbox" id="osnet" checked> Usar apariencia OSNet</label>
           <label class="opcion"><input type="checkbox" id="azul-blanco"> Usar preset de uniformes azul y blanco</label>
           <div id="opciones-cancha">
+            <label class="opcion"><input type="checkbox" id="depurar-reaparicion"> Mostrar diagnóstico visual</label>
             <label class="opcion"><input type="checkbox" id="camara-fija"> Cámara fija</label>
             <label for="calibracion">Calibración de cancha <span>JSON opcional</span></label>
             <input type="file" id="calibracion" accept=".json,application/json">
@@ -113,6 +114,9 @@
         <a id="descargar-estadisticas" download="estadisticas.json" hidden>Descargar estadísticas JSON</a>
         <a id="descargar-pistas" download="pistas_locales.csv" hidden>Descargar pistas locales CSV</a>
         <a id="descargar-diagnostico" download="diagnostico.json" hidden>Descargar diagnóstico JSON</a>
+        <button id="alternar-depuracion" class="secundario" type="button" hidden>Ver diagnóstico visual</button>
+        <a id="descargar-depuracion" download="video_depuracion.mp4" hidden>Descargar video de diagnóstico</a>
+        <a id="descargar-reaparicion" download="reaparicion.jsonl" hidden>Descargar decisiones por cuadro</a>
         <span id="carpeta"></span>
       </div>
     </section>

@@ -13,6 +13,8 @@ def parsear_opciones(video, segundo_inicio):
                         help='Elegir un jugador y seguir a todos los de su equipo')
     parser.add_argument('--seleccion', nargs=2, type=float, metavar=('X', 'Y'),
                         help='Seleccionar al jugador en el primer cuadro con coordenadas relativas entre 0 y 1')
+    parser.add_argument('--depurar-reaparicion', action='store_true',
+                        help='Guardar video y decisiones por cuadro del seguimiento individual')
     parser.add_argument('--avance-web', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--nombre-jugador', default='', help='Nombre opcional para el recuadro individual')
     parser.add_argument('--uniformes-azul-blanco', action='store_true',
@@ -50,6 +52,8 @@ def parsear_opciones(video, segundo_inicio):
         parser.error('--individual y --equipo requieren --seleccion X Y')
     if opciones.sin_ocr and opciones.verificar_dorsales:
         parser.error('--sin-ocr y --verificar-dorsales son opciones incompatibles')
+    if opciones.depurar_reaparicion and not opciones.individual:
+        parser.error('--depurar-reaparicion requiere --individual')
     if opciones.camara_fija and not opciones.individual:
         parser.error('--camara-fija requiere --individual')
     if opciones.excluir_franja_inferior is not None and not 0 <= opciones.excluir_franja_inferior < 50:

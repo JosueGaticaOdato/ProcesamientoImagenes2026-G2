@@ -1,6 +1,7 @@
 """Costos de asociacion y controles de ambiguedad entre pistas."""
 import numpy as np
 from cancha.movimiento import centro_predicho
+from identidad.similitud_color import afinidad_bhattacharyya, diferencia_paletas
 
 
 class AsociacionPistas:
@@ -142,11 +143,11 @@ class AsociacionPistas:
                 distancia = np.linalg.norm(self.centro(track['historia'][-1]['box']) - self.centro(deteccion['box']))
                 return .02 + .01 * min(2., distancia / max(40., deteccion['box'][3]-deteccion['box'][1]))
         if self.salto_a_pista_ajena(track, deteccion, frame):
-            return 1000.
+            return self.anotar_asociacion(track, deteccion, 'pista_ajena')
         if not self.evidencia_del_elegido(track, deteccion, frame):
-            return 1000.
+            return self.anotar_asociacion(track, deteccion, 'evidencia_debil')
         if not track.get('espacio_valido', True):
-            return 1000.0
+            return self.anotar_asociacion(track, deteccion, 'corte_camara')
         historia = list(track['historia'])
         ultimo = historia[-1]
         dt = frame - ultimo['frame']
@@ -156,7 +157,7 @@ class AsociacionPistas:
         # Un ID reservado no debe quedar irrecuperable tras tres segundos.
         recuperacion = dt > self.memoria
         if recuperacion and not (mismo_dorsal or mismo_raw):
-            return 1000.0
+            return self.anotar_asociacion(track, deteccion, 'fuera_de_memoria')
         velocidad = np.zeros(2)
         if len(historia) > 1:
             # Ventana corta para responder a aceleraciones y cambios de direccion.
@@ -175,7 +176,7 @@ class AsociacionPistas:
         protegido = self.reaparicion is not None and track['id'] is not None and track['id'] == self.id_prioritario
         reid = self.similitud_reid(track, deteccion, incluir_galeria=protegido)
         if reid is not None and reid < .40:
-            return 1000.0
+            return self.anotar_asociacion(track, deteccion, 'reid_incompatible')
         costo_reid = .35 * (1 - reid) if reid is not None else 0.0
         contrarios_visibles = sum(m.get('equipo') is not None and m['equipo'] != track['equipo']
                                  and not m.get('ocluido',False) for m in historia[-8:])
@@ -190,7 +191,7 @@ class AsociacionPistas:
             if (rivales and max(rivales) >= .80 and max(rivales) - reid >= .08
                     and not continuidad_aislada
                     and not self.continuidad_limpia_del_elegido(track, deteccion, frame)):
-                return 1000.0
+                return self.anotar_asociacion(track, deteccion, 'similar_a_rival')
         proporcion = (deteccion['box'][3] - deteccion['box'][1]) / escala
         opuesto = (track['equipo'] is not None and deteccion['equipo'] is not None
                    and track['equipo'] != deteccion['equipo']
@@ -202,8 +203,17 @@ class AsociacionPistas:
         if track['id'] is not None and not opuesto and (continuo or recuperacion or distancia <= limite_movimiento):
             piernas = self.penalizar_piernas(track, deteccion)
             if piernas >= 1000.:
-                return piernas
+                return self.anotar_asociacion(track, deteccion, 'piernas_distintas')
             indumentaria = piernas + self.penalizar_calzado(track, deteccion)
+        afinidad = afinidad_bhattacharyya(ultimo['histograma'], deteccion['histograma'])
+        costo_color = 1. - min(1., .70 * color + .30 * afinidad)
+        # La paleta HSV complementa el costo y no sustituye los filtros de equipo.
+        anterior_paleta, actual_paleta = ultimo.get('paleta_camiseta'), deteccion.get('paleta_camiseta')
+        cambio_paleta = diferencia_paletas(anterior_paleta, actual_paleta)
+        if protegido and self.reaparicion.traza is not None:
+            self.reaparicion.anotar(deteccion['raw_id'], afinidad_hsv=afinidad,
+                                    distancia_paleta=cambio_paleta if anterior_paleta is not None and actual_paleta is not None else None)
+        indumentaria += .06 * cambio_paleta
         if continuo:
             if opuesto and (color < .35 or track.get('contrarios', 0) >= 2):
                 return 1000.0
@@ -211,7 +221,7 @@ class AsociacionPistas:
                         for nombre, a in (ultimo.get('partes') or {}).items()
                         if nombre in deteccion.get('partes', {})]
             regional_rapido = float(np.mean(regiones)) if regiones else 0.0
-            return (.25 * min(distancia, 1.0) + .1 * (1 - color)
+            return (.25 * min(distancia, 1.0) + .10 * costo_color
                     + .15 * regional_rapido + costo_reid + indumentaria + (.15 if opuesto else 0))
         if track['id'] is not None and deteccion.get('uniforme_contradictorio', False):
             return 1000.0
@@ -222,7 +232,8 @@ class AsociacionPistas:
         if reid is not None and reid >= .75:
             apariencia_minima = .25
         if (not recuperacion and distancia > limite_movimiento) or apariencia < apariencia_minima:
-            return 1000.0
+            motivo = 'distancia' if not recuperacion and distancia > limite_movimiento else 'evidencia_debil'
+            return self.anotar_asociacion(track, deteccion, motivo)
         penalizacion_equipo = 0.0
         if track['equipo'] is not None and deteccion['equipo'] is not None:
             if track['equipo'] != deteccion['equipo']:
@@ -256,5 +267,5 @@ class AsociacionPistas:
             penalizacion_dorsal = -.15 if dorsal == lectura else .25
         # Durante continuidad de la pista local amortiguar errores de extrapolacion.
         distancia_costo = min(distancia, 1.0) if mismo_raw and dt <= 3 else distancia
-        return (.40 * distancia_costo + .15 * (1 - apariencia) + .10 * (1 - color)
+        return (.40 * distancia_costo + .15 * (1 - apariencia) + .10 * costo_color
                 + .35 * regional + costo_reid + indumentaria + penalizacion_dorsal + penalizacion_equipo - bono)

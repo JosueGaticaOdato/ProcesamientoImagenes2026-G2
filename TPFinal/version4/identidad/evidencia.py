@@ -2,7 +2,7 @@
 
 from deteccion.consenso_dorsales import ControlDorsales
 from deteccion.lector_dorsal import LectorDorsal
-from deteccion.regiones_apariencia import descriptor_rapido
+from deteccion.descriptor_apariencia import apariencia_camiseta, descriptor_rapido
 from equipos.uniformes_partido import clasificar_uniforme_azul_blanco
 from identidad.reaparicion_individual import SOLAPE_LIMPIO
 from identidad.reidentificacion_osnet import Reidentificador, RUTA_PESOS
@@ -49,8 +49,9 @@ class EvidenciaVisual:
 
     def describir(self, recorte):
         r = recorte
-        partes = {nombre: descriptor_rapido(region) for nombre, region in r.regiones.items() if nombre != 'dorsal'}
-        vector = descriptor_rapido(r.camiseta)
+        partes = {nombre: descriptor_rapido(region, r.fondo_hsv)
+                  for nombre, region in r.regiones.items() if nombre != 'dorsal'}
+        vector, histograma, paleta = apariencia_camiseta(r.camiseta, r.fondo_hsv)
         contradictorio = False
         if self.azul_blanco:
             torso = clasificar_uniforme_azul_blanco(r.camiseta)
@@ -58,10 +59,10 @@ class EvidenciaVisual:
                 r.camiseta, devolver_confianza=True, shorts=r.regiones.get('shorts'))
             contradictorio = torso in (0, 1) and equipo is None
         else:
-            equipo, fuerte = self.uniformes.clasificar(r.camiseta)
+            equipo, fuerte = self.uniformes.clasificar(r.camiseta, fondo=r.fondo_hsv)
         reid_frame, reid = self.cache_reid.get(r.raw_id, (None, None))
         return dict(box=r.caja.copy(), raw_id=r.raw_id, confianza=r.confianza,
-                    vector=vector.copy(), histograma=r.histograma.copy(), partes=partes,
+                    vector=vector, histograma=histograma, paleta_camiseta=paleta, partes=partes,
                     equipo=equipo, equipo_fuerte=fuerte, uniforme_contradictorio=contradictorio,
                     dorsal=None, dorsal_lectura=None, dorsal_verificado=False,
                     reid=reid, reid_frame=reid_frame,

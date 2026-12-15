@@ -2,13 +2,20 @@
 import cv2
 import numpy as np
 
+from deteccion.mascara_apariencia import pesos_apariencia
 
-def color_central(bgr):
+
+def color_central(bgr, *, fondo=None):
     if bgr is None or min(bgr.shape[:2]) < 12:
         return None
     alto, ancho = bgr.shape[:2]
-    centro = bgr[alto // 8:alto - alto // 8, ancho // 5:ancho - ancho // 5]
-    lab = cv2.cvtColor(centro, cv2.COLOR_BGR2LAB)
+    corte = np.s_[alto // 8:alto - alto // 8, ancho // 5:ancho - ancho // 5]
+    lab = cv2.cvtColor(bgr[corte], cv2.COLOR_BGR2LAB)
+    if fondo is not None:
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        validos = pesos_apariencia(hsv, fondo)[corte] > 0.
+        if validos.sum() >= .45 * validos.size:
+            lab = lab[validos]
     return np.median(lab.reshape(-1, 3), axis=0).astype(np.float32)
 
 
@@ -27,8 +34,8 @@ class UniformesVideo:
             return cls()
         return cls(sorted(centros, key=lambda centro: tuple(centro)))
 
-    def clasificar(self, bgr, shorts=None):
-        color = color_central(bgr)
+    def clasificar(self, bgr, shorts=None, *, fondo=None):
+        color = color_central(bgr, fondo=fondo)
         if color is None or self.centros is None:
             return None, False
         distancias = np.linalg.norm(self.centros - color, axis=1)
