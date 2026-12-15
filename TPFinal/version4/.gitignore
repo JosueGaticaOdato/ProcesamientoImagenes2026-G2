@@ -1,0 +1,9 @@
+# Entornos, modelos descargables y resultados locales.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+resultados_web/
+diagnostico_tracking*/
+yolo11s.pt
