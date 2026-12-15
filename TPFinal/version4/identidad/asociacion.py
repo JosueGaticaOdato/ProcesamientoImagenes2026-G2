@@ -125,6 +125,8 @@ class AsociacionPistas:
         return ambiguas
 
     def costo(self, track, deteccion, frame):
+        if not self.autoriza_elegido(track, deteccion):
+            return 1000.
         numero = deteccion.get('dorsal')
         if deteccion.get('dorsal_verificado', False) and numero is not None and not deteccion.get('ocluido',False):
             propietario = self.propietario_dorsal(deteccion['equipo'], numero)
@@ -170,7 +172,8 @@ class AsociacionPistas:
         color = np.mean([
             np.minimum(m['histograma'], deteccion['histograma']).sum() for m in historia
         ])
-        reid = self.similitud_reid(track, deteccion)
+        protegido = self.reaparicion is not None and track['id'] is not None and track['id'] == self.id_prioritario
+        reid = self.similitud_reid(track, deteccion, incluir_galeria=protegido)
         if reid is not None and reid < .40:
             return 1000.0
         costo_reid = .35 * (1 - reid) if reid is not None else 0.0
@@ -183,7 +186,9 @@ class AsociacionPistas:
                        if t is not track and t['id'] is not None
                        and t.get('anclas')]
             rivales = [s for s in rivales if s is not None]
+            continuidad_aislada = protegido and self.reaparicion.continuidad_aislada
             if (rivales and max(rivales) >= .80 and max(rivales) - reid >= .08
+                    and not continuidad_aislada
                     and not self.continuidad_limpia_del_elegido(track, deteccion, frame)):
                 return 1000.0
         proporcion = (deteccion['box'][3] - deteccion['box'][1]) / escala

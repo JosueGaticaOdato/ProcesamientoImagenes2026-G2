@@ -11,11 +11,15 @@ class MemoriaIdentidad:
     """Reglas internas de SeguimientoJugadores."""
 
     @staticmethod
-    def similitud_reid(track, deteccion):
+    def similitud_reid(track, deteccion, *, incluir_galeria=False):
         actual = deteccion.get('reid')
         if actual is None:
             return None
         referencias = list(track.get('anclas', [])) + list(track.get('vistas_dorsal', []))
+        if incluir_galeria:
+            historia = list(track.get('galeria', ()))[-8:]
+            referencias.extend(m['reid'] for m in historia if m.get('reid') is not None
+                               and not m.get('ocluido') and m.get('solape', 0.) <= .12)
         if not referencias:
             historia = list(track.get('galeria', [])) or list(track['historia'])
             referencias = [m['reid'] for m in historia if m.get('reid') is not None]
@@ -39,7 +43,9 @@ class MemoriaIdentidad:
         distancia = self.distancia_galeria(track, deteccion, 'perfil_piernas', distancia_perfiles)
         if distancia is None:
             return 0.
-        if distancia >= DISTANCIA_PIERNA_CONTRADICTORIA and track['id'] == self.id_prioritario:
+        continuidad_aislada = self.reaparicion is not None and self.reaparicion.continuidad_aislada
+        if (distancia >= DISTANCIA_PIERNA_CONTRADICTORIA and track['id'] == self.id_prioritario
+                and not continuidad_aislada):
             if deteccion['raw_id'] >= 0:
                 self.rechazos_piernas.add(deteccion['raw_id'])
             return 1000.
@@ -82,6 +88,8 @@ class MemoriaIdentidad:
             return 1000.0
         a = list(reservado.get('galeria', [])) or list(reservado['historia'])
         b = list(candidato['historia'])
+        if not self.autoriza_elegido(reservado, b[-1]):
+            return 1000.
         dorsal_a = self.dorsal_confirmado(reservado)
         dorsal_b = self.dorsal_confirmado(candidato)
         if dorsal_a is not None and dorsal_b is not None and dorsal_a != dorsal_b:
@@ -137,6 +145,8 @@ class MemoriaIdentidad:
         numero_actual = ultima.get('dorsal') if ultima.get('dorsal_verificado',False) and not ultima.get('ocluido',False) else None
         propietario = self.propietario_dorsal(equipo, numero_actual)
         if propietario is not None:
+            if not self.autoriza_elegido(propietario, ultima):
+                return None
             if any(self.dorsal_confirmado(rival) == numero_actual for rival in competidores):
                 return None
             if propietario.get('asignado_frame') != frame and frame-propietario['historia'][-1]['frame'] > 2:

@@ -63,7 +63,8 @@ class Corrida:
         self.evidencia = evidencia
         self.dispositivo = dispositivo
         self.camara = EstadoCamara()
-        self.seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(tramo.fps * 3)))
+        self.seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(tramo.fps * 3)),
+                                                  proteger_individual=opciones.individual)
         self.resultado = ResultadoCuadro(opciones, tramo)
         self.exportacion = Exportacion(opciones.salida, tramo)
         self.avance = AvanceWeb(tramo) if opciones.avance_web else None
@@ -93,6 +94,8 @@ class Corrida:
         plano = self.camara.resolver(frame, cajas.coordenadas, estimacion)
         if plano.cambio or plano.corte:
             self.seguimiento.cambio_de_plano()
+            if self.opciones.individual:
+                self.evidencia.reiniciar_tras_corte()
         if not plano.cercano:
             self.seguimiento.compensar_camara(plano.matriz)
 
@@ -112,7 +115,8 @@ class Corrida:
 
         self.exportacion.diagnostico.append(diagnostico.fila(
             indice, self.tramo.segundo(indice), plano, self.seguimiento, cajas,
-            detecciones, visibles, predicciones, duplicados, intentos))
+            detecciones, visibles, predicciones, duplicados, intentos,
+            identidad_en_pausa=self.resultado.identidad_en_pausa))
         self.exportacion.registrar_trayectorias(indice, self.resultado.filtrar_grupo(visibles), detecciones)
         confirmados = {j['raw_id'] for j in visibles}
         pendientes.extend((d['box'], d['confianza']) for d in detecciones if d['raw_id'] not in confirmados)

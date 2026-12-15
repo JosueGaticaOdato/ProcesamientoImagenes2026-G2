@@ -9,13 +9,15 @@ from identidad.movimiento_pistas import MovimientoPistas
 from identidad.dorsales import DorsalesPistas
 from identidad.memoria import MemoriaIdentidad
 from identidad.asociacion import AsociacionPistas
+from identidad.reaparicion_individual import ReaparicionIndividual
 
 
 class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
                            MemoriaIdentidad, AsociacionPistas):
     """Coordina la asignacion y conserva los IDs aunque se pierda su observacion."""
 
-    def __init__(self, ventana=10, memoria=90, conservador=False, verificar_elegido=False):
+    def __init__(self, ventana=10, memoria=90, conservador=False, verificar_elegido=False,
+                 proteger_individual=False):
         self.ventana = ventana
         self.memoria = memoria
         self.tracks = []
@@ -26,6 +28,23 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
         self.id_prioritario = None
         self.conservador = conservador
         self.verificar_elegido = verificar_elegido
+        self.reaparicion = ReaparicionIndividual() if proteger_individual else None
+
+    def elegido(self):
+        if self.id_prioritario is None:
+            return None
+        return next((t for t in self.tracks if t['id'] == self.id_prioritario), None)
+
+    def refrescar_reid_del_elegido(self, recortes, frame):
+        objetivo = self.elegido() if self.reaparicion is not None else None
+        return objetivo is not None and not any(
+            self.reaparicion.continua(objetivo, r.raw_id, r.caja, r.solape, frame, self.iou)
+            for r in recortes)
+
+    def autoriza_elegido(self, track, deteccion):
+        if self.reaparicion is None or self.id_prioritario is None or track['id'] != self.id_prioritario:
+            return True
+        return deteccion['raw_id'] == self.reaparicion.raw_autorizado
 
     @staticmethod
     def centro(box):
@@ -111,6 +130,8 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
         # Los IDs confirmados quedan reservados incluso cuando desaparecen.
         self.tracks = [t for t in self.tracks if t['id'] is not None or
                        frame - t['historia'][-1]['frame'] < self.ventana]
+        if self.reaparicion is not None:
+            self.reaparicion.evaluar(self, self.elegido(), detecciones, frame)
         pares = []
         detecciones_ambiguas = set()
         # Primero recuperar confirmados; los candidatos no les roban detecciones.
@@ -126,7 +147,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
             if confirmados and not self.conservador and self.id_prioritario is not None:
                 for fila, i in enumerate(indices):
                     separada = self.separar_elegido_del_fondo(self.tracks[i], detecciones, frame)
-                    if separada is not None:
+                    if separada is not None and self.autoriza_elegido(self.tracks[i], separada):
                         columna = next(k for k, j in enumerate(disponibles) if detecciones[j] is separada)
                         costos[fila, columna] = -.20
             # Columnas ficticias permiten no asignar sin distorsionar otros pares.

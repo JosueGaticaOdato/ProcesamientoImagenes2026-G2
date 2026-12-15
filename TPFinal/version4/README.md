@@ -49,6 +49,8 @@ El bucle vive en `Corrida.procesar_cuadro`. Cada corrida tiene su captura, detec
 
 ## Reapariciones en modo individual
 
+Si el jugador se pierde, cambia de ID local o cruza con otra persona, la vista queda en pausa. El ID lógico se valida de nuevo con tres cuadros claros consecutivos, descriptores OSNet recalculados y una diferencia suficiente frente a otros candidatos. Un dorsal confirmado del mismo equipo también permite reanudar. Con OSNet y OCR desactivados, el modo individual mantiene la continuidad visible y deja pendientes las reapariciones. El refinado conserva los huecos marcados como identidad pendiente.
+
 Se compara el perfil de color por franjas entre la rodilla y el tobillo cuando la caja tiene resolución suficiente, las piernas se distinguen del piso y el solapamiento es bajo. Esto ayuda a distinguir medias de distinto largo o color. Una diferencia consistente frente a varias observaciones confiables puede frenar la asociación, incluso si BoT-SORT mantiene el mismo ID local. Un dorsal confirmado del mismo equipo se evalúa primero.
 
 Para distinguir el calzado se estima por separado su color en la parte inferior de la caja, si tiene suficiente resolución y se distingue del piso. La comparación requiere varias observaciones limpias y aporta una penalización acotada al costo de asociación.

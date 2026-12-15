@@ -14,7 +14,7 @@ class DiagnosticoCuadro:
         self.inicio = fin
 
     def fila(self, indice, segundo, plano, seguimiento, cajas, detecciones, visibles,
-             predicciones, duplicados, intentos):
+             predicciones, duplicados, intentos, *, identidad_en_pausa=False):
         return dict(frame=indice, segundo_video=segundo, yolo=len(cajas.ids),
                     aptas_para_tracking=len(detecciones), confirmados_visibles=len(visibles),
                     ids_reservados=sum(t['id'] is not None for t in seguimiento.tracks),
@@ -23,6 +23,7 @@ class DiagnosticoCuadro:
                     predicciones=len(predicciones), duplicados_descartados=duplicados,
                     perfiles_piernas=sum(d.get('perfil_piernas') is not None for d in detecciones),
                     colores_zapatillas=sum(d.get('color_zapatillas') is not None for d in detecciones),
+                    identidad_en_pausa=identidad_en_pausa,
                     rechazos_piernas=len(seguimiento.rechazos_piernas),
                     intentos_ocr=intentos, lecturas_ocr=sum(d['dorsal_lectura'] is not None for d in detecciones),
                     ids_con_dorsal=sum(seguimiento.dorsal_confirmado(t) is not None

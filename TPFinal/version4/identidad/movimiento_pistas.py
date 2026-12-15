@@ -25,6 +25,8 @@ class MovimientoPistas:
         return False
 
     def cambio_de_plano(self):
+        if self.reaparicion is not None:
+            self.reaparicion.reiniciar()
         self.tracks = [t for t in self.tracks if t['id'] is not None]
         self.propietarios_raw.clear()
         self.pendientes.clear()

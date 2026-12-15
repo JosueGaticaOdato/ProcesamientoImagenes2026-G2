@@ -32,6 +32,10 @@ class ControlDorsales:
             return None
         return ultimas[-1][1]
 
+    def descartar(self, raw_id):
+        self.lecturas.pop(raw_id, None)
+        self.intentos.pop(raw_id, None)
+
     def prioridad(self, raw_id, frame):
         historia = list(self.lecturas.get(raw_id, []))
         pendiente = 0

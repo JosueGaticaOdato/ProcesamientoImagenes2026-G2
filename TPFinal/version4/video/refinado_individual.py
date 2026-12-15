@@ -68,7 +68,9 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
             return fuerte and str(observado) == equipo
 
         # El refinado individual conserva los rechazos de apariencia de la primera pasada.
-        pistas_locales = [f for f in pistas_locales if not verdadero(f.get('contradice_perfil_piernas'))]
+        pausas = {int(f['frame']) for f in metricas if identidad_estricta and verdadero(f.get('identidad_en_pausa'))}
+        pistas_locales = [f for f in pistas_locales if int(f['frame']) not in pausas
+                         and not verdadero(f.get('contradice_perfil_piernas'))]
         filas = [f for f in filas if primero <= int(f['frame']) < total]
         ya_visibles = len({int(f['frame']) for f in filas if int(f['id']) == elegido})
         lector_disponible = lector is not None and getattr(lector, 'disponible', lector.reader is not None)
@@ -157,6 +159,8 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
         observaciones.update(resolver_cruces(
             pistas_locales, observaciones, metricas, fps, dorsal, filas, similitud_cruce,
             cruces_largos=cruces_largos and not identidad_estricta, solo_misma_pista=identidad_estricta))
+        for indice in pausas:
+            observaciones.pop(indice, None)
         extras = len(observaciones) - ya_visibles
         if omitir_sin_mejora and extras <= 0:
             return None

@@ -16,6 +16,7 @@ class ResultadoCuadro:
         self.nombre = ' '.join(opciones.nombre_jugador.split())[:40]
         self.vista = None
         self.id_seleccionado = None
+        self.identidad_en_pausa = False
         self.equipo = None
         self.referencias = cargar_referencias(opciones.video, opciones.calibracion) if self.individual else ()
         franja = opciones.excluir_franja_inferior
@@ -37,7 +38,8 @@ class ResultadoCuadro:
         self.id_seleccionado = self.vista.pista
         if self.individual:
             seguimiento.id_prioritario = self.id_seleccionado
-            if seguimiento.rechazos_piernas and self.vista.seleccionado() is None:
+            self.identidad_en_pausa = self.id_seleccionado is not None and self.vista.seleccionado() is None
+            if self.identidad_en_pausa:
                 self.vista.ultima_observacion = None
         # VistaIndividual filtra su propia lista; el registro general también incluye la selección manual.
         manual = self.vista.confirmado_manual
@@ -62,7 +64,8 @@ class ResultadoCuadro:
             imagen = resaltar_jugador(frame, jugador, self.nombre)
             if self.vista.id is not None:
                 agregar_mapa(imagen, self.vista.recorrido.lienzo)
-            return imagen, estado_individual(jugador)
+            estado = 'Buscando al jugador' if self.identidad_en_pausa else estado_individual(jugador)
+            return imagen, estado
 
         imagen = frame.copy()
         if not self.por_equipo:
