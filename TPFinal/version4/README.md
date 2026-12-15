@@ -47,6 +47,14 @@ El bucle vive en `Corrida.procesar_cuadro`. Cada corrida tiene su captura, detec
 - **Para comparar apariencia**, se guarda un histograma de tono y saturación de la camiseta. El descriptor rápido divide cada recorte válido en tres franjas horizontales y combina histogramas de tono, saturación y brillo con textura en escala de grises. Se aplica a camiseta, cuerpo, cabeza, shorts, lateral del short, medias y zapatillas, según su visibilidad.
 - **En el modo automático**, el equipo se asigna por la mediana del color central de la camiseta en CIELAB y su distancia a los perfiles aprendidos con K-means++. HSV sigue aportando al descriptor de apariencia.
 
+## Reapariciones en modo individual
+
+Se compara el perfil de color por franjas entre la rodilla y el tobillo cuando la caja tiene resolución suficiente, las piernas se distinguen del piso y el solapamiento es bajo. Esto ayuda a distinguir medias de distinto largo o color. Una diferencia consistente frente a varias observaciones confiables puede frenar la asociación, incluso si BoT-SORT mantiene el mismo ID local. Un dorsal confirmado del mismo equipo se evalúa primero.
+
+Para distinguir el calzado se estima por separado su color en la parte inferior de la caja, si tiene suficiente resolución y se distingue del piso. La comparación requiere varias observaciones limpias y aporta una penalización acotada al costo de asociación.
+
+El diagnóstico por cuadro incluye la cantidad de perfiles y colores de calzado disponibles y de candidatos rechazados por esta evidencia. Si el perfil es insuficiente, la asociación usa las otras señales. Los rechazos se conservan en el CSV de pistas y durante el refinado.
+
 ## Calibración de cancha
 
 La web carga automáticamente las referencias incluidas cuando reconoce el video por su huella. Para otro video, adjuntá un JSON en modo individual. En cada referencia anotá un segundo del video original, un sector de la cancha y cuatro pares normalizados `[x, y]` en orden superior izquierdo, superior derecho, inferior derecho e inferior izquierdo.

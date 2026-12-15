@@ -54,7 +54,8 @@ class EvidenciaVisual:
                     equipo=equipo, equipo_fuerte=fuerte, uniforme_contradictorio=contradictorio,
                     dorsal=None, dorsal_lectura=None, dorsal_verificado=False,
                     reid=self.cache_reid.get(r.raw_id, (None, None))[1],
-                    ocluido=r.ocluido, solape=r.solape)
+                    ocluido=r.ocluido, solape=r.solape, perfil_piernas=r.perfil_piernas,
+                    color_zapatillas=r.color_zapatillas)
 
     def leer_dorsales(self, detecciones, recortes, indice, prioridad):
         candidatos, imagenes = [], {}

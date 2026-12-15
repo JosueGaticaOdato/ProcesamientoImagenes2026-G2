@@ -64,9 +64,11 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
             torso = recortes_persona(frame, caja(fila)).get('dorsal')
             if torso is None:
                 return False
-            observado, fuerte = uniformes.clasificar(cv2.cvtColor(torso, cv2.COLOR_BGR2RGB))
+            observado, fuerte = uniformes.clasificar(torso)
             return fuerte and str(observado) == equipo
 
+        # El refinado individual conserva los rechazos de apariencia de la primera pasada.
+        pistas_locales = [f for f in pistas_locales if not verdadero(f.get('contradice_perfil_piernas'))]
         filas = [f for f in filas if primero <= int(f['frame']) < total]
         ya_visibles = len({int(f['frame']) for f in filas if int(f['id']) == elegido})
         lector_disponible = lector is not None and getattr(lector, 'disponible', lector.reader is not None)

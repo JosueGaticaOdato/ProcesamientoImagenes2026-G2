@@ -20,6 +20,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
         self.memoria = memoria
         self.tracks = []
         self.recuperaciones = 0
+        self.rechazos_piernas = set()
         self.propietarios_raw = {}
         self.pendientes = {}
         self.id_prioritario = None
@@ -101,6 +102,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
     def actualizar(self, detecciones, frame, permitir_seleccion=False):
         """Asocia primero las identidades confirmadas y después las pistas candidatas."""
         self.pendientes.clear()
+        self.rechazos_piernas.clear()
         if self.conservador:
             detecciones = [d for d in detecciones
                            if not d.get('uniforme_contradictorio')
@@ -153,7 +155,8 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
         visibles = []
         for i, _ in pares:
             self.tracks[i]['asignado_frame'] = frame
-        candidatos = self.candidatos_actuales(pares, detecciones, frame) if self.conservador else {}
+        candidatos = (self.candidatos_actuales(pares, detecciones, frame)
+                      if self.conservador or self.id_prioritario is not None else {})
         for i, j in pares:
             track, deteccion = self.tracks[i], detecciones[j]
             anterior = track['historia'][-1] if track['historia'] else None
@@ -177,6 +180,8 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
                 # Actualizar geometria sin contaminar la plantilla con una oclusion.
                 for clave in ('vector', 'histograma', 'partes', 'reid'):
                     muestra[clave] = anterior.get(clave, {} if clave == 'partes' else None)
+                muestra['perfil_piernas'] = None
+                muestra['color_zapatillas'] = None
             track['historia'].append(muestra)
             track['aliases'][deteccion['raw_id']] = frame
             track['aliases'] = {raw: visto for raw, visto in track['aliases'].items()

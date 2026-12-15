@@ -21,6 +21,9 @@ class DiagnosticoCuadro:
                     recuperaciones=seguimiento.recuperaciones, camara_compensada=plano.matriz is not None,
                     cambio_de_plano=plano.cambio or plano.corte, primer_plano=plano.cercano,
                     predicciones=len(predicciones), duplicados_descartados=duplicados,
+                    perfiles_piernas=sum(d.get('perfil_piernas') is not None for d in detecciones),
+                    colores_zapatillas=sum(d.get('color_zapatillas') is not None for d in detecciones),
+                    rechazos_piernas=len(seguimiento.rechazos_piernas),
                     intentos_ocr=intentos, lecturas_ocr=sum(d['dorsal_lectura'] is not None for d in detecciones),
                     ids_con_dorsal=sum(seguimiento.dorsal_confirmado(t) is not None
                                        for t in seguimiento.tracks if t['id'] is not None),

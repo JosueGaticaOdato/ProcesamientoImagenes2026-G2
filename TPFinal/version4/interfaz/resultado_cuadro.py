@@ -37,6 +37,8 @@ class ResultadoCuadro:
         self.id_seleccionado = self.vista.pista
         if self.individual:
             seguimiento.id_prioritario = self.id_seleccionado
+            if seguimiento.rechazos_piernas and self.vista.seleccionado() is None:
+                self.vista.ultima_observacion = None
         # VistaIndividual filtra su propia lista; el registro general también incluye la selección manual.
         manual = self.vista.confirmado_manual
         if manual is not None:

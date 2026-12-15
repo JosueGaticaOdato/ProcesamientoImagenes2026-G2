@@ -192,6 +192,13 @@ class AsociacionPistas:
                    and deteccion.get('equipo_fuerte', False))
         # Continuidad corta: no exigir apariencia nueva ni diez votos otra vez.
         continuo = mismo_raw and dt <= 15 and distancia <= 1.5 and .5 <= proporcion <= 2.0
+        limite_movimiento = min(3.0, 1.4 + .20 * dt) if mismo_raw else min(2.5, 1.0 + .15 * dt)
+        indumentaria = 0.
+        if track['id'] is not None and not opuesto and (continuo or recuperacion or distancia <= limite_movimiento):
+            piernas = self.penalizar_piernas(track, deteccion)
+            if piernas >= 1000.:
+                return piernas
+            indumentaria = piernas + self.penalizar_calzado(track, deteccion)
         if continuo:
             if opuesto and (color < .35 or track.get('contrarios', 0) >= 2):
                 return 1000.0
@@ -200,12 +207,11 @@ class AsociacionPistas:
                         if nombre in deteccion.get('partes', {})]
             regional_rapido = float(np.mean(regiones)) if regiones else 0.0
             return (.25 * min(distancia, 1.0) + .1 * (1 - color)
-                    + .15 * regional_rapido + costo_reid + (.15 if opuesto else 0))
+                    + .15 * regional_rapido + costo_reid + indumentaria + (.15 if opuesto else 0))
         if track['id'] is not None and deteccion.get('uniforme_contradictorio', False):
             return 1000.0
         # El ID local del tracker solo aporta una pista, nunca define la identidad.
         bono = 0.18 if mismo_raw else 0.0
-        limite_movimiento = min(3.0, 1.4 + 0.20 * dt) if mismo_raw else min(2.5, 1.0 + 0.15 * dt)
         solapamiento = self.iou(ultimo['box'], deteccion['box'])
         apariencia_minima = .35 if dt <= 3 and solapamiento >= .35 else .50
         if reid is not None and reid >= .75:
@@ -246,4 +252,4 @@ class AsociacionPistas:
         # Durante continuidad de la pista local amortiguar errores de extrapolacion.
         distancia_costo = min(distancia, 1.0) if mismo_raw and dt <= 3 else distancia
         return (.40 * distancia_costo + .15 * (1 - apariencia) + .10 * (1 - color)
-                + .35 * regional + costo_reid + penalizacion_dorsal + penalizacion_equipo - bono)
+                + .35 * regional + costo_reid + indumentaria + penalizacion_dorsal + penalizacion_equipo - bono)

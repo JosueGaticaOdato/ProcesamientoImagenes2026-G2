@@ -1,6 +1,11 @@
 """Galerias de apariencia y recuperacion de una identidad reservada."""
 import numpy as np
 
+from deteccion.perfil_piernas import distancia_calzado, distancia_perfiles
+
+
+DISTANCIA_PIERNA_CONTRADICTORIA = 23.
+
 
 class MemoriaIdentidad:
     """Reglas internas de SeguimientoJugadores."""
@@ -18,11 +23,41 @@ class MemoriaIdentidad:
             return None
         return float(max(v @ actual for v in referencias))
 
+    @staticmethod
+    def distancia_galeria(track, deteccion, clave, medir):
+        """Contrasta la observacion con al menos tres vistas limpias recientes."""
+        actual = deteccion.get(clave)
+        if actual is None or deteccion.get('ocluido'):
+            return None
+        referencias = [m[clave] for m in track.get('galeria', ())
+                       if m.get(clave) is not None and not m.get('ocluido')][-8:]
+        distancias = [medir(ref, actual) for ref in referencias]
+        comparables = sorted(d for d in distancias if d is not None)
+        return float(np.mean(comparables[:3])) if len(comparables) >= 3 else None
+
+    def penalizar_piernas(self, track, deteccion):
+        distancia = self.distancia_galeria(track, deteccion, 'perfil_piernas', distancia_perfiles)
+        if distancia is None:
+            return 0.
+        if distancia >= DISTANCIA_PIERNA_CONTRADICTORIA and track['id'] == self.id_prioritario:
+            if deteccion['raw_id'] >= 0:
+                self.rechazos_piernas.add(deteccion['raw_id'])
+            return 1000.
+        return min(.18, max(0., distancia - 8.) * .008)
+
+    def penalizar_calzado(self, track, deteccion):
+        distancia = self.distancia_galeria(track, deteccion, 'color_zapatillas', distancia_calzado)
+        # El calzado complementa la asociacion. El color puede variar al girar o pisar una sombra.
+        return 0. if distancia is None else min(.10, max(0., distancia - 10.) * .004)
+
     def memoria_confiable(self, track, deteccion):
         if (deteccion.get('dorsal_verificado', False) and deteccion.get('dorsal') is not None
                 and deteccion['dorsal'] == self.dorsal_confirmado(track)
                 and deteccion.get('equipo') == track['equipo']):
             return True
+        distancia = self.distancia_galeria(track, deteccion, 'perfil_piernas', distancia_perfiles)
+        if distancia is not None and distancia >= DISTANCIA_PIERNA_CONTRADICTORIA:
+            return False
         propio = self.similitud_reid(track, deteccion)
         if propio is None:
             return True
@@ -56,6 +91,10 @@ class MemoriaIdentidad:
             return 1000.
         if not mismo_dorsal and self.salto_a_pista_ajena(reservado, b[-1], b[-1].get('frame', -1)):
             return 1000.
+        piernas = 0. if mismo_dorsal else self.penalizar_piernas(reservado, b[-1])
+        if piernas >= 1000.:
+            return piernas
+        indumentaria = piernas + (0. if mismo_dorsal else self.penalizar_calzado(reservado, b[-1]))
         actuales_reid = [m['reid'] for m in b if m.get('reid') is not None]
         similitud_profunda = None
         if actuales_reid:
@@ -80,13 +119,13 @@ class MemoriaIdentidad:
         if similitud_profunda is not None:
             if similitud_profunda < .65 or (regional < .65 and not mismo_dorsal):
                 return 1000.0
-            return .85 * (1 - similitud_profunda) + .15 * (1 - regional) - (.2 if mismo_dorsal else 0)
+            return .85 * (1 - similitud_profunda) + .15 * (1 - regional) + indumentaria - (.2 if mismo_dorsal else 0)
         vector = np.mean([m['vector'] for m in b], axis=0)
         vector /= max(float(np.linalg.norm(vector)), 1e-8)
         apariencia = max(float(m['vector'] @ vector) for m in a)
         if not mismo_dorsal and (regional < .88 or apariencia < .80):
             return 1000.0
-        return .7 * (1 - regional) + .3 * (1 - apariencia) - (.2 if mismo_dorsal else 0)
+        return .7 * (1 - regional) + .3 * (1 - apariencia) + indumentaria - (.2 if mismo_dorsal else 0)
 
     def recuperar(self, candidato, equipo, frame, competidores=()):
         """Busca un ID reservado compatible con la nueva pista candidata."""
@@ -119,15 +158,15 @@ class MemoriaIdentidad:
         # No adivinar entre dos companeros con apariencia indistinguible.
         if len(puntuados) > 1 and puntuados[1][0] - puntuados[0][0] < .025:
             return None
-        if self.conservador:
-            costo, elegido = puntuados[0]
+        costo, elegido = puntuados[0]
+        if self.conservador or elegido['id'] == self.id_prioritario:
             if any(self.costo_reidentificacion(rival, candidato, equipo) < costo + .055
                    for rival in self.tracks if rival['id'] is not None and rival is not elegido):
                 return None
             if any(self.costo_reidentificacion(elegido, rival, equipo) < costo + .055
                    for rival in competidores):
                 return None
-        return puntuados[0][1]
+        return elegido
 
     def reaparicion_prioritaria(self, track, candidato, equipo, frame):
         if (track['id'] != self.id_prioritario or track['equipo'] != equipo

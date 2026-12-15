@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from deteccion.perfil_piernas import color_zapatillas, perfil_piernas
 from deteccion.regiones_apariencia import recortar_camiseta, recortes_persona
 from equipos.histograma_hsv import obtener_histograma_hsv
 from equipos.uniformes_partido import clasificar_uniforme_azul_blanco
@@ -33,6 +34,8 @@ class RecorteJugador:
     histograma: np.ndarray
     regiones: dict
     solape: float
+    perfil_piernas: np.ndarray | None = None
+    color_zapatillas: np.ndarray | None = None
 
     @property
     def ocluido(self):
@@ -81,7 +84,10 @@ def preparar_recortes(frame, cajas, plano, indice, seguimiento, filtrar, uniform
         if camiseta is None:
             pendientes.append((caja, confianza))
             continue
+        solape = float(solapes[posicion].max(initial=0.))
+        perfil = perfil_piernas(frame, caja) if solape <= .12 else None
+        calzado = color_zapatillas(frame, caja) if solape <= .12 else None
         recortes.append(RecorteJugador(
             caja, raw_id, confianza, camiseta, obtener_histograma_hsv(camiseta),
-            recortes_persona(frame, caja, incluir_inferior=True), float(solapes[posicion].max(initial=0.))))
+            recortes_persona(frame, caja, incluir_inferior=True), solape, perfil, calzado))
     return recortes, pendientes, duplicados

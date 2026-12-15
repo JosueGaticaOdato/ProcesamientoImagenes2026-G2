@@ -13,7 +13,7 @@ COLUMNAS_TRAYECTORIA = ('frame', 'segundo_video', 'id', 'id_bytetrack', 'confian
                        'solape_parcial', 'equipo_bloqueado', 'dorsal_consenso', 'dorsal_lectura',
                        'dorsal_verificado', 'equipo_observado', 'x1', 'y1', 'x2', 'y2')
 COLUMNAS_PISTA = ('frame', 'id_bytetrack', 'confianza', 'equipo_observado', 'solape_parcial',
-                  'dorsal_lectura', 'x1', 'y1', 'x2', 'y2')
+                  'dorsal_lectura', 'contradice_perfil_piernas', 'x1', 'y1', 'x2', 'y2')
 
 
 class Exportacion:
@@ -49,10 +49,10 @@ class Exportacion:
             self.writer.release()
             self.writer = None
 
-    def registrar_pistas(self, indice, detecciones):
+    def registrar_pistas(self, indice, detecciones, rechazos_piernas):
         self.pistas.extend(fila_pista(indice, d['box'], d['raw_id'], d['confianza'],
                                       d['equipo'] if d['equipo_fuerte'] else None,
-                                      d['ocluido'], d['dorsal_lectura']) for d in detecciones if d['raw_id'] >= 0)
+                                      d['ocluido'], d['dorsal_lectura'], d['raw_id'] in rechazos_piernas) for d in detecciones if d['raw_id'] >= 0)
 
     def registrar_trayectorias(self, indice, jugadores, detecciones):
         equipos = {d['raw_id']: d['equipo'] for d in detecciones}

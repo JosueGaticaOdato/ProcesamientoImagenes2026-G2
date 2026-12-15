@@ -100,7 +100,6 @@ class Corrida:
             frame, cajas, plano, indice, self.seguimiento, self.filtrar,
             self.uniformes, self.opciones.uniformes_azul_blanco)
         detecciones, intentos = self.evidencia.obtener(recortes, indice, self.seguimiento)
-        self.exportacion.registrar_pistas(indice, detecciones)
         diagnostico.etapa('apariencia_ocr')
 
         esperando = self.resultado.vista is not None and self.exportacion.primero is None
@@ -109,6 +108,7 @@ class Corrida:
                         self.seguimiento.predecir(indice, self.tramo.ancho, self.tramo.alto, visibles))
         diagnostico.etapa('asociacion')
         self.resultado.seleccionar(frame, cajas.coordenadas, plano, visibles, self.seguimiento)
+        self.exportacion.registrar_pistas(indice, detecciones, self.seguimiento.rechazos_piernas)
 
         self.exportacion.diagnostico.append(diagnostico.fila(
             indice, self.tramo.segundo(indice), plano, self.seguimiento, cajas,
