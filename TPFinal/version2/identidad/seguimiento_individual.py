@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from identidad.apariencia_individual import VistaApariencia, comparar
+from identidad.confianza_temporal import ConfianzaTemporal, SEGUNDOS_PREDICCION
 from identidad.seguimiento_jugadores import SeguimientoJugadores
 from identidad.movimiento_individual import KalmanJugador
 from identidad.reentrada import Reentrada
@@ -53,6 +54,7 @@ class SeguimientoIndividual:
 
     def __init__(self, fps, reid_activo, cruces_largos=False):
         self.fps = fps
+        self.confianza = ConfianzaTemporal()
         self.reentrada = Reentrada(fps)
         self.kalman = KalmanJugador(fps)
         self.punto_cancha = None
@@ -114,6 +116,7 @@ class SeguimientoIndividual:
         self.margen = None
         self.evidencia.clear()
         if corte:
+            self.confianza.reiniciar(0)
             self.punto_cancha = None
             self.reentrada = Reentrada(self.fps)
             self.kalman = KalmanJugador(self.fps)
@@ -157,7 +160,7 @@ class SeguimientoIndividual:
             return False
         continua = any(self.coincide_local(r[1], r[0], frame) and r[7] <= SOLAPE_LIMPIO
                        and r[8] <= .30 for r in recortes)
-        return self.estado == 'solape' or (not continua and (
+        return self.estado == 'solape' or (continua and self.confianza.valor < 20) or (not continua and (
             frame % 2 == 0 or frame - self.ultimo_frame <= self.limite_cruce))
 
     @staticmethod
@@ -228,7 +231,12 @@ class SeguimientoIndividual:
                 self.otros[raw] = (frame, d['box'].copy())
             else:
                 del self.otros[raw]  # Posible reutilización del ID local.
+        # El plazo del recuadro estimado es sólo visual. Las hipótesis
+        # sobreviven hasta que vence la ventana espacial o se detecta un corte.
         observado = self.asociar(detecciones, frame, dimensiones)
+        if observado is None:
+            self.confianza.ausencia(frame - self.ultimo_frame, self.limite_cruce,
+                                    self.salida_probable or not self.movimiento or self.estado == 'dorsal_ambiguo')
         if observado is not None:
             self.otros.pop(self.ultimo_raw, None)
             if self.limpia(observado):
@@ -236,23 +244,49 @@ class SeguimientoIndividual:
                                    if d['raw_id'] >= 0 and d['raw_id'] != self.ultimo_raw and self.limpia(d)})
         return observado
 
+    def caja_estimada(self, frame, dimensiones):
+        """Predicción exclusivamente gráfica. Nunca corrige Kalman ni alimenta la trayectoria."""
+        gap = frame - self.ultimo_frame
+        if (not self.movimiento or self.confianza.valor < 20 or self.salida_probable
+                or self.hacia_fuera or not 0 < gap <= SEGUNDOS_PREDICCION * self.fps):
+            return None
+        alto, ancho = dimensiones
+        centro = self.kalman.estado[:2]
+        if not (0 <= centro[0] < ancho and 0 <= centro[1] < alto):
+            return None
+        cajas = [c for _, c in self.movimiento]
+        mitad = np.median([c[2:] - c[:2] for c in cajas], axis=0) / 2
+        return np.r_[centro - mitad, centro + mitad]
+
     def asociar(self, detecciones, frame, dimensiones):
         gap = frame - self.ultimo_frame
         filtrar_salto = (bool(self.movimiento) and 0 < gap <= self.limite_cruce
                          and not (self.hacia_fuera or self.salida_probable))
         aptas = []
+        continuables = []
         original = None
         for d in detecciones:
             raw = d['raw_id']
             conflicto = self.dorsal_contradictorio(d)
             if conflicto:
                 self.evidencia.setdefault('descartados', []).append(str(raw))
-            if d['confianza'] < .20 or raw < 0:
+                if raw == self.ultimo_raw and self.confianza.valor >= 20:
+                    self.confianza.reiniciar(0)
+                    self.hipotesis.clear()
+            if d['confianza'] < .15 or raw < 0:
                 continue
             # Una camiseta contaminada no debe borrar la posición de la pista.
-            # Sólo una detección compatible puede votar o dibujarse.
+            # Una duda de color sólo admite continuidad del mismo ID.
             if raw == self.ultimo_raw and not conflicto:
                 original = d
+                # Sólo una clasificación incierta admite tolerancia. Los rivales
+                # claramente clasificados siguen excluidos del seguimiento.
+                rival = (d['equipo'] == 2 or (self.equipo is not None and
+                         d['equipo'] not in (self.equipo, None) and d.get('equipo_fuerte')))
+                if not rival and (self.equipo_compatible(d) or gap == 1):
+                    continuables.append(d)
+            if d['confianza'] < .20:
+                continue
             if conflicto or not self.equipo_compatible(d):
                 self.hipotesis.pop(raw, None)
                 continue
@@ -263,7 +297,7 @@ class SeguimientoIndividual:
                     self.descartar(raw, motivo)
                     continue
             aptas.append(d)
-        mismo_equipo = [d for d in aptas if d['confianza'] >= .25 and self.uniforme_confirmado(d)]
+        mismo_equipo = [d for d in aptas if d['confianza'] >= .40 and self.uniforme_confirmado(d)]
         dorsales = [d for d in mismo_equipo if self.dorsal is not None and d.get('dorsal_verificado')
                     and d.get('dorsal') == self.dorsal and d.get('dorsal_lectura') == self.dorsal and self.limpia(d)]
         if len(dorsales) == 1:
@@ -272,7 +306,7 @@ class SeguimientoIndividual:
             self.candidato = None
             return self.pausar(dimensiones, 'dorsal_ambiguo')
 
-        continua = self.continuar(aptas, detecciones, frame)
+        continua = self.continuar(continuables, detecciones, frame)
         if continua is not None:
             fuente = 'continuidad'
             if not self.limpia(continua):
@@ -291,7 +325,7 @@ class SeguimientoIndividual:
     def continuar(self, aptas, detecciones, frame):
         """Mantiene exclusivamente la pista local previa si su movimiento sigue siendo claro."""
         gap = frame - self.ultimo_frame
-        if not self.movimiento or not 1 <= gap <= max(1, round(SEGUNDOS_RETORNO_MISMO_ID * self.fps)):
+        if self.confianza.valor < 20 or not self.movimiento or not 1 <= gap <= max(1, round(SEGUNDOS_RETORNO_MISMO_ID * self.fps)):
             return None
         if gap > 1 and (self.hacia_fuera or self.salida_probable or self.ancla is None):
             return None
@@ -330,6 +364,12 @@ class SeguimientoIndividual:
                     geometria_fuerte = propia >= .58 and propia - rival >= .20 and error <= .16
                     if self.ancla is None and not geometria_fuerte:
                         continue
+            uniforme_dudoso = not self.equipo_compatible(d)
+            debil = d['confianza'] < .40
+            if (debil or uniforme_dudoso or self.confianza.valor < 50) and (
+                    self.kalman.distancia(d['box']) > .22 or (gap == 1 and propia < .45)):
+                continue
+            comparacion = None
             if self.ancla is not None:
                 comparacion = comparar(self.ancla, VistaApariencia.desde_deteccion(d, frame))
                 # Un recorte mezclado no es una referencia fiable. Si falta
@@ -337,9 +377,15 @@ class SeguimientoIndividual:
                 if not limpia and not comparacion.partes_pose:
                     if not geometria_fuerte:
                         continue
-                elif (comparacion.apariencia < (.64 if gap > 1 else .54)
-                      or (comparacion.reid is not None and comparacion.reid < (.62 if gap > 1 else .56))):
+                elif gap > 1 and (comparacion.apariencia < .64
+                                  or (comparacion.reid is not None and comparacion.reid < .62)):
                     continue
+                elif not limpia and comparacion.apariencia < .45:
+                    continue
+                self.evidencia.update(apariencia=comparacion.apariencia, osnet=comparacion.reid)
+            if not self.confianza.observar(comparacion, limpia, uniforme_dudoso, debil):
+                self.hipotesis.clear()
+                return None
             return d
         return None
 
@@ -352,7 +398,7 @@ class SeguimientoIndividual:
         self.ventana_espacial = cerca
         self.candidato = None
         if self.ancla is None:
-            if not cerca or gap > max(4, round(.55 * self.fps)):
+            if self.confianza.valor < 20 or not cerca or gap > max(4, round(.55 * self.fps)):
                 return self.pausar(dimensiones)
             vecinas = [d for d in candidatos if self.kalman.distancia(d['box']) < .4]
             if (len(vecinas) == 1 and vecinas[0]['raw_id'] == self.ultimo_raw
@@ -375,7 +421,7 @@ class SeguimientoIndividual:
                 self.hipotesis.clear()
                 self.candidato = None
                 return self.pausar(dimensiones, 'cruce')
-            if proteger and utilizable and original['confianza'] >= .25:
+            if proteger and utilizable and original['confianza'] >= .40:
                 if all(d['raw_id'] != self.ultimo_raw for d in candidatos):
                     candidatos.append(original)
         self.hipotesis = {raw: p for raw, p in self.hipotesis.items() if frame - p.frame <= ventana}
@@ -394,26 +440,30 @@ class SeguimientoIndividual:
             comparaciones = [comparar(vista, actual) for vista in referencias]
             profundas = [c for c in comparaciones if c.reid is not None]
             raw = d['raw_id']
-            if usar_osnet and not profundas and (not cerca or raw != self.ultimo_raw):
+            cambio = raw != self.ultimo_raw
+            if usar_osnet and not profundas and (not cerca or cambio or self.confianza.valor < 20):
                 # Esperar la próxima extracción sin repetir votos de la caché.
                 continue
             disponibles = profundas or comparaciones
             con_pose = [c for c in disponibles if c.partes_pose]
             mejor = max(con_pose or disponibles, key=lambda c: c.puntaje)
             ancla = comparaciones[0]
-            if cerca and raw != self.ultimo_raw:
-                # La posición por sí sola no acredita un cambio de identidad.
-                if mejor.reid is not None and mejor.reid < .62:
+            if cerca and cambio:
+                # Si la pista original sigue siendo plausible, exigir más
+                # evidencia visual para transferir la identidad.
+                minimo_osnet = .82 if proteger else .62
+                minimo_visual = .70 if proteger else .64
+                if mejor.reid is not None and mejor.reid < minimo_osnet:
                     self.descartar(raw, 'osnet')
                     continue
-                if mejor.apariencia < (.64 if mejor.reid is not None else .76):
+                if mejor.apariencia < (minimo_visual if mejor.reid is not None else .76):
                     self.descartar(raw, 'apariencia')
                     continue
                 if mejor.reid is None and mejor.regiones < 2:
                     self.descartar(raw, 'regiones')
                     continue
             pista = self.hipotesis.get(raw)
-            if (pista is None or frame - pista.frame > max(3, round(.16 * self.fps))
+            if (pista is None or frame - pista.frame > max(3, round(.25 * self.fps))
                     or SeguimientoJugadores.iou(pista.caja, d['box']) < .20):
                 pista = self.hipotesis[raw] = Candidato(raw, frame, d['box'].copy())
             pista.frame, pista.caja = frame, d['box'].copy()
@@ -429,12 +479,17 @@ class SeguimientoIndividual:
                 escala = (d['box'][3] - d['box'][1]) / self.kalman.altura
                 voto = (distancia <= radio and .55 <= escala <= 1.65
                         and mejor.apariencia >= .54 and d['confianza'] >= .40)
+                if not cambio and self.confianza.valor < 20:
+                    # Tras una contradicción persistente exigir que se revierta
+                    # antes de rehabilitar el ID, sin tratarlo como un extraño.
+                    voto = (voto and distancia <= .5 * radio and mejor.apariencia >= .64
+                            and (mejor.reid is None or mejor.reid >= .55))
             else:
                 puntaje = mejor.puntaje
                 if mejor.reid is None:
                     voto = mejor.regiones >= 3 and ancla.apariencia >= .80 and mejor.apariencia >= .93
                 else:
-                    voto = (mejor.reid >= (.84 if extendida else .86) and mejor.apariencia >= .67
+                    voto = (mejor.reid >= (.82 if extendida else .84) and mejor.apariencia >= .70
                             and (ancla.reid is None or ancla.reid >= .70))
                 if mejor.detalle_inferior is not None and mejor.detalle_inferior < .60:
                     voto = False
@@ -486,7 +541,12 @@ class SeguimientoIndividual:
             self.evidencia.update(votos_borde=len(lider.votos_borde), hacia_dentro=hacia_dentro)
             if len(lider.votos_borde) == 2 and hacia_dentro:
                 return self.aceptar(d, frame, dimensiones, 'reentrada')
-        requeridos = 3 if transferencia else 2 if cerca else 4
+        ventaja_clara = self.margen is not None and self.margen >= .075
+        if cerca:
+            requeridos = 3 if transferencia or self.confianza.valor < 20 else 2
+        else:
+            requeridos = 3 if ventaja_clara and mejor.reid is not None else 4
+        self.evidencia['requeridos'] = requeridos
         if (lider.muestras[-1][2] and lider.votos >= requeridos
                 and lider.votos * 3 >= len(lider.muestras) * 2):
             return self.aceptar(d, frame, dimensiones, 'kalman' if cerca else 'apariencia')
@@ -504,6 +564,9 @@ class SeguimientoIndividual:
         return None
 
     def aceptar(self, deteccion, frame, dimensiones, fuente):
+        if not fuente.startswith('continuidad'):
+            self.confianza.reiniciar(100 if fuente in ('clic', 'dorsal') else 80)
+            self.confianza.aprender = fuente == 'clic'
         reconectado = fuente != 'clic' and (self.ultimo_frame != frame - 1 or not self.movimiento
                                            or self.ultimo_raw != deteccion['raw_id'])
         if reconectado:
@@ -516,11 +579,11 @@ class SeguimientoIndividual:
         self.salida_probable = False
         limpia = self.limpia(deteccion)
         self.evidencia['regiones_pose'] = ','.join(deteccion.get('pose', {}))
-        if (limpia and self.dorsal is None and deteccion['raw_id'] == self.pista_inicial
+        if (limpia and self.confianza.aprender and self.dorsal is None and deteccion['raw_id'] == self.pista_inicial
                 and self.recuperaciones == 0 and deteccion.get('dorsal_lectura') is not None):
             if self.dorsal_inicial is None or deteccion.get('dorsal_repetido') is not None:
                 self.dorsal_inicial = deteccion['dorsal_lectura']
-        self.racha_limpia = self.racha_limpia + 1 if limpia else 0
+        self.racha_limpia = self.racha_limpia + 1 if limpia and self.confianza.aprender else 0
         self.estado = 'visible' if limpia else 'solape'
         self.fuente = fuente
         caja = deteccion['box'].copy()
@@ -530,7 +593,7 @@ class SeguimientoIndividual:
         self.movimiento.append((frame, caja))
         self.ultimo_frame, self.ultimo_raw = frame, deteccion['raw_id']
         self.registrar_borde(caja, dimensiones)
-        if limpia and (not reconectado or self.ancla is None):
+        if limpia and self.confianza.aprender and (not reconectado or self.ancla is None):
             self.actualizar_referencias(deteccion, frame)
         return dict(deteccion, jugador_id=self.id, equipo=self.equipo, dorsal=self.dorsal, ocluido=not limpia)
 

@@ -128,7 +128,7 @@ class VistaIndividual:
         if not preparado:
             self.preparar_plano(frame, cajas, cercano)
         self.visibles = visibles = [
-            j for j in visibles if j['confianza'] >= (.20 if j['jugador_id'] == self.pista else .25)]
+            j for j in visibles if j['confianza'] >= (.15 if j['jugador_id'] == self.pista else .25)]
         self.confirmar = confirmar
         self.confirmado_manual = None
         self.seleccionables = ([j for j in visibles if not j.get('ocluido') and j['confianza'] >= .25]

@@ -402,6 +402,8 @@ def procesar_video():
                 pistas_limpias = limpios
             refrescar_individual = activo_individual and individual.buscar_reid(pendientes, contador)
             intervalo_reid = max(3, round(.17 * fps)) if activo_individual else INTERVALO_REID
+            if activo_individual and individual.confianza.contradicciones:
+                intervalo_reid = 1  # Verificar la siguiente vista sin reutilizar el embedding anterior.
             if reidentificador is not None:
                 if vista_individual:
                     for p in pendientes:
@@ -677,9 +679,25 @@ def procesar_video():
             if individual.ultimo_frame == contador:
                 individual.punto_cancha = punto
             jugador = vista_individual.jugador_para_video()
+            # La predicción se añade sólo al render, después del registro analítico.
+            estimacion = (individual.caja_estimada(contador, frame.shape[:2])
+                          if jugador is None and not plano_cercano else None)
+            identidad = individual.confianza
+            mediana_visual, mediana_osnet = identidad.medianas()
             lider = individual.candidato
             evidencia = individual.evidencia
+            estado_vista = 'Posición estimada' if estimacion is not None else ESTADOS[individual.estado]
+            if jugador is None and lider is not None and lider.votos:
+                estado_vista += f" · {lider.votos} votos a favor"
+            elif jugador is not None or estimacion is not None:
+                estado_vista += f" · {identidad.nivel.replace('_', ' ')} ({identidad.valor}/100)"
+            elif individual.id is not None and individual.estado == 'buscando':
+                estado_vista = 'Buscando al jugador · sin coincidencia suficiente'
             diagnostico[-1].update(estado_individual=individual.estado, fuente_individual=individual.fuente,
+                                  confianza_identidad=identidad.valor, nivel_confianza=identidad.nivel,
+                                  contradicciones=identidad.contradicciones,
+                                  mediana_visual=mediana_visual, mediana_osnet=mediana_osnet,
+                                  prediccion_individual=estimacion is not None,
                                   candidato_local=lider.raw if lider else evidencia.get('raw'),
                                   pista_original=evidencia.get('original'),
                                   error_original=evidencia.get('error_original'),
@@ -690,6 +708,7 @@ def procesar_video():
                                   rechazos_transferencia=','.join(evidencia.get('rechazos', [])),
                                   dorsal_inicial=individual.dorsal_inicial,
                                   votos_candidato=lider.votos if lider else evidencia.get('votos'),
+                                  votos_requeridos=evidencia.get('requeridos'),
                                   distancia_kalman=evidencia.get('distancia'),
                                   similitud_visual=evidencia.get('apariencia'),
                                   similitud_osnet=evidencia.get('osnet'),
@@ -703,7 +722,8 @@ def procesar_video():
                                   pistas_ajenas=len(individual.otros),
                                   dorsal_elegido=individual.dorsal,
                                   identidad_en_pausa=individual.id is not None and jugador is None)
-            imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR, estado=ESTADOS[individual.estado])
+            imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR, estado=ESTADOS[individual.estado],
+                                      estimacion=estimacion)
             if vista_individual.id is not None:
                 agregar_mapa(imagen, vista_individual.recorrido.lienzo)
         if writer is not None:
@@ -717,7 +737,7 @@ def procesar_video():
                 if ok:
                     estado = 'Sin identificar'
                     if individual is not None:
-                        estado = ESTADOS[individual.estado]
+                        estado = estado_vista
                     elif MODO_EQUIPO:
                         estado = f"Equipo {'A' if equipo_seleccionado == 0 else 'B'}" if equipo_seleccionado is not None else 'Seleccioná un jugador del equipo'
                     elif not MODO_INDIVIDUAL:
