@@ -15,6 +15,7 @@ class SeguimientoJugadores:
         self.propietarios_raw = {}
         self.pendientes = {}
         self.id_prioritario = None
+        self.id_individual = None
         self.conservador = conservador
         self.verificar_elegido = verificar_elegido
 
@@ -90,7 +91,7 @@ class SeguimientoJugadores:
         propio = self.similitud_reid(track, deteccion)
         # Permitir volver a evaluar candidatos tras perder continuidad; el margen
         # frente a compañeros sigue evitando reasignaciones ambiguas.
-        if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .72):
+        if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .78):
             return False
         if consecutiva and self.continuidad_limpia_del_elegido(track, deteccion, frame):
             return True
@@ -101,7 +102,7 @@ class SeguimientoJugadores:
         rival = max((s for s in rivales if s is not None), default=-1.)
         if consecutiva:
             return propio >= .77 or rival - propio < .08
-        return propio - rival >= .02
+        return propio - rival >= .04
 
     def separar_elegido_del_fondo(self, track, detecciones, frame):
         """Recupera la caja del primer plano cuando el tracker mezcla jugadores."""
@@ -221,9 +222,10 @@ class SeguimientoJugadores:
         return coincidencias[0] if len(coincidencias) == 1 else None
 
     def prioridad_dorsal(self, deteccion, frame):
-        if self.id_prioritario is None:
+        elegido = self.id_individual if self.id_individual is not None else self.id_prioritario
+        if elegido is None:
             return 0, 0.
-        objetivo = next((t for t in self.tracks if t['id'] == self.id_prioritario), None)
+        objetivo = next((t for t in self.tracks if t['id'] == elegido), None)
         if objetivo is None:
             return 0, 0.
         equipo = deteccion['equipo']
@@ -356,7 +358,7 @@ class SeguimientoJugadores:
         puntuados = sorted([(self.costo_reidentificacion(t, candidato, equipo), t)
                             for t in perdidos], key=lambda par: par[0])
         usa_reid = any(m.get('reid') is not None for m in candidato['historia'])
-        limite = (.16 if usa_reid else .10) if self.conservador else (.42 if usa_reid else .24)
+        limite = (.16 if usa_reid else .10) if self.conservador else (.34 if usa_reid else .20)
         if not puntuados or puntuados[0][0] >= limite:
             return None
         # No adivinar entre dos companeros con apariencia indistinguible.
@@ -709,6 +711,23 @@ class SeguimientoJugadores:
         return [dict(t['historia'][-1], clave_pendiente=clave)
                 for clave, t in self.pendientes.items()]
 
+    def coincidencias_dorsal_individual(self, detecciones):
+        """Busca el dorsal confirmado del jugador seleccionado antes de evaluar apariencia."""
+        if self.id_individual is None:
+            return None, []
+        indice = next((i for i, t in enumerate(self.tracks) if t['id'] == self.id_individual), None)
+        if indice is None:
+            return None, []
+        objetivo = self.tracks[indice]
+        dorsal = self.dorsal_confirmado(objetivo)
+        if dorsal is None:
+            return None, []
+        equipo = objetivo['equipo']
+        coincidencias = [j for j, d in enumerate(detecciones)
+                         if d.get('dorsal_verificado') and d.get('dorsal') == dorsal and not d.get('ocluido')
+                         and (equipo is None or not d.get('equipo_fuerte') or d['equipo'] == equipo)]
+        return indice, coincidencias
+
     def actualizar(self, detecciones, frame, permitir_seleccion=False):
         """Asocia primero las identidades confirmadas y después las pistas candidatas."""
         self.pendientes.clear()
@@ -724,9 +743,17 @@ class SeguimientoJugadores:
         detecciones_ambiguas = set()
         # Primero recuperar confirmados; los candidatos no les roban detecciones.
         disponibles = list(range(len(detecciones)))
+        elegido_dorsal, coincidencias = self.coincidencias_dorsal_individual(detecciones)
+        dorsal_ambiguo = len(coincidencias) > 1
+        if len(coincidencias) == 1:
+            columna = coincidencias[0]
+            pares.append((elegido_dorsal, columna))
+            disponibles.remove(columna)
+        elif not dorsal_ambiguo:
+            elegido_dorsal = None
         for confirmados in (True, False):
             indices = [i for i, t in enumerate(self.tracks)
-                       if (t['id'] is not None) == confirmados]
+                       if (t['id'] is not None) == confirmados and i != elegido_dorsal]
             if not indices or not disponibles:
                 continue
             calcular_costo = self.costo_conservador if self.conservador else self.costo
@@ -823,6 +850,8 @@ class SeguimientoJugadores:
                         and sum(m['equipo'] == equipo for m in rival['historia']) >= 2
                     ]
                     recuperado = self.recuperar(track, equipo, frame, competidores)
+                    if dorsal_ambiguo and recuperado is self.tracks[elegido_dorsal]:
+                        recuperado = None
                     if recuperado is not None:
                         recuperado['historia'] = deque(track['historia'], maxlen=self.ventana)
                         recuperado['galeria'].extend(m for m in track['galeria']

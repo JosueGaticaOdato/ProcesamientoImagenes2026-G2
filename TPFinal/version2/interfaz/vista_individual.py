@@ -105,20 +105,34 @@ class VistaIndividual:
             self.calibracion_manual = imagen is self.frame
             self.recorrido.cortar()
 
-    def presentar(self, frame, cajas, visibles, cercano, pendientes=(), confirmar=None):
+    def preparar_plano(self, frame, cajas, cercano):
+        """Actualiza una sola vez el plano que usan la asociación y el mapa."""
         self.contador += 1
         self.plano_cercano = cercano
         self.frame, self.cajas = frame, cajas
+        if cercano:
+            self.proyeccion.invalidar()
+            self.recorrido.cortar()
+        self.anclar_cancha(cercano)
+        self.calibracion_actual = None
+        self.calibrar_al_seleccionar = self.id is None
+        if self.id is not None and not cercano:
+            self.calibracion_actual = self.calibrar_plano()
+
+    def calibrar_plano(self):
+        if self.calibracion_manual or self.camara_fija:
+            return self.proyeccion.calibracion_manual()
+        return self.proyeccion.actualizar(self.frame, self.cajas)
+
+    def presentar(self, frame, cajas, visibles, cercano, pendientes=(), confirmar=None, *, preparado=False):
+        if not preparado:
+            self.preparar_plano(frame, cajas, cercano)
         self.visibles = visibles = [
             j for j in visibles if j['confianza'] >= (.20 if j['jugador_id'] == self.pista else .25)]
         self.confirmar = confirmar
         self.confirmado_manual = None
         self.seleccionables = ([j for j in visibles if not j.get('ocluido') and j['confianza'] >= .25]
                                + [j for j in pendientes if j['confianza'] >= .25])
-        if cercano:
-            self.proyeccion.invalidar()
-            self.recorrido.cortar()
-        self.anclar_cancha(cercano)
         if self.procesar_sin_vista:
             if self.seleccion is not None and self.id is None:
                 alto, ancho = frame.shape[:2]
@@ -213,7 +227,7 @@ class VistaIndividual:
     def jugador_para_video(self):
         return self.seleccionado() or self.recuadro_temporal
 
-    def registrar(self, indice, cambio_de_plano=False):
+    def registrar(self, indice, cambio_de_plano=False, *, mostrar_ultima_posicion=True):
         jugador = self.seleccionado()
         self.recuadro_temporal = None
         if cambio_de_plano:
@@ -222,16 +236,15 @@ class VistaIndividual:
         if jugador is not None:
             if not jugador.get('ocluido'):
                 self.ultima_observacion = (indice, jugador)
-        elif self.ultima_observacion is not None:
+        elif mostrar_ultima_posicion and self.ultima_observacion is not None:
             previo, ultimo = self.ultima_observacion
             if ultimo['jugador_id'] == self.id and 0 < indice - previo <= .35 * self.fps:
                 self.recuadro_temporal = dict(ultimo, posicion_anterior=True)
         punto = None
-        calibracion = None
+        calibracion = self.calibracion_actual
         if self.id is not None:
-            calibracion = (self.proyeccion.calibracion_manual()
-                           if self.calibracion_manual or self.camara_fija else
-                           self.proyeccion.actualizar(self.frame, self.cajas))
+            if self.calibrar_al_seleccionar and not self.plano_cercano:
+                calibracion = self.calibrar_plano()
             if (calibracion is None and jugador is not None and not jugador.get('ocluido')
                     and not self.camara_fija and not self.plano_cercano
                     and self.video and self.anclajes and indice >= self.proximo_intento_calibracion):
@@ -247,6 +260,7 @@ class VistaIndividual:
         elif jugador is not None:
             self.mensaje = 'Solape parcial. Recorrido en pausa.'
         self.recorrido.observar(indice, punto)
+        return punto
 
     def cerrar(self):
         if self.ventanas is not None:

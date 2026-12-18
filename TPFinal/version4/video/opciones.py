@@ -13,8 +13,6 @@ def parsear_opciones(video, segundo_inicio):
                         help='Elegir un jugador y seguir a todos los de su equipo')
     parser.add_argument('--seleccion', nargs=2, type=float, metavar=('X', 'Y'),
                         help='Seleccionar al jugador en el primer cuadro con coordenadas relativas entre 0 y 1')
-    parser.add_argument('--depurar-reaparicion', action='store_true',
-                        help='Guardar video y decisiones por cuadro del seguimiento individual')
     parser.add_argument('--avance-web', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--nombre-jugador', default='', help='Nombre opcional para el recuadro individual')
     parser.add_argument('--uniformes-azul-blanco', action='store_true',
@@ -31,7 +29,9 @@ def parsear_opciones(video, segundo_inicio):
                           help='Duracion en minutos desde --inicio; 0 sigue hasta el final')
     parser.add_argument('--sin-ocr', action='store_true', help='Prueba rapida sin lectura de dorsales')
     parser.add_argument('--verificar-dorsales', action='store_true', help='Validar identidad con consenso OCR, con presupuesto limitado')
-    parser.add_argument('--sin-reid', action='store_true', help='Solo color y textura, sin OSNet')
+    parser.add_argument('--sin-reid', action='store_true', help='Solo color y textura, sin OSNet ni BPBreID')
+    parser.add_argument('--sin-bpbreid', action='store_true', help='Desactivar la reidentificación por partes en modo individual')
+    parser.add_argument('--sin-segmentacion', action='store_true', help='Usar el recorte HSV original sin mascaras de persona')
     parser.add_argument('--cruces-largos', action='store_true',
                         help='Probar recuperación de hasta tres segundos con OSNet')
     parser.add_argument('--salida', default='diagnostico_tracking.mp4')
@@ -52,8 +52,6 @@ def parsear_opciones(video, segundo_inicio):
         parser.error('--individual y --equipo requieren --seleccion X Y')
     if opciones.sin_ocr and opciones.verificar_dorsales:
         parser.error('--sin-ocr y --verificar-dorsales son opciones incompatibles')
-    if opciones.depurar_reaparicion and not opciones.individual:
-        parser.error('--depurar-reaparicion requiere --individual')
     if opciones.camara_fija and not opciones.individual:
         parser.error('--camara-fija requiere --individual')
     if opciones.excluir_franja_inferior is not None and not 0 <= opciones.excluir_franja_inferior < 50:

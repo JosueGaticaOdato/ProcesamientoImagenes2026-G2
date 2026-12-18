@@ -32,7 +32,7 @@ class Aplicacion:
                 self.entradas[uuid4().hex] = (video, video.name)
 
     def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre, modo_analisis,
-                 usar_reid, azul_blanco, calibracion, camara_fija, depurar=False):
+                 usar_reid, azul_blanco, calibracion, camara_fija):
         trabajo = self.trabajos[id_trabajo]
         carpeta = self.carpeta / id_trabajo
         salida = carpeta / 'video.mp4'
@@ -47,8 +47,6 @@ class Aplicacion:
                 orden.extend(['--individual', '--nombre-jugador', nombre])
             elif modo_analisis == 'equipo':
                 orden.append('--equipo')
-            if depurar:
-                orden.append('--depurar-reaparicion')
             if not usar_reid:
                 orden.append('--sin-reid')
             if azul_blanco:
@@ -72,7 +70,7 @@ class Aplicacion:
                 log.write(json.dumps(dict(video=ruta.name, inicio=inicio, duracion=duracion,
                                           punto=punto, modo=modo_analisis, ocr=ocr, osnet=usar_reid,
                                           azul_blanco=azul_blanco, calibracion=calibracion is not None,
-                                          camara_fija=camara_fija, depurar_reaparicion=depurar),
+                                          camara_fija=camara_fija),
                            ensure_ascii=False) + '\n')
                 log.flush()
                 with closing(proceso.stdout) as lineas:
@@ -110,9 +108,6 @@ class Aplicacion:
             trabajo.update(progreso=96, mensaje='Preparando el video para el navegador…')
             if ffmpeg:
                 preparar_visor(ffmpeg, salida, carpeta / 'visor.mp4')
-                video_depuracion = ruta_resultado(carpeta, 'video_depuracion.mp4')
-                if depurar and video_depuracion.is_file():
-                    preparar_visor(ffmpeg, video_depuracion, ruta_resultado(carpeta, 'visor_depuracion.mp4'))
             artefactos = {}
             for nombre in sorted(RESULTADOS):
                 archivo = ruta_resultado(carpeta, nombre)

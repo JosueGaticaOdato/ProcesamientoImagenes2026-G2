@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 
 
-def recortes_inferiores(persona, pies_visibles=True):
+def zonas_inferiores(persona, pies_visibles):
     alto, ancho = persona.shape[:2]
     if alto < 64 or ancho < 24:
         return {}
@@ -16,12 +16,11 @@ def recortes_inferiores(persona, pies_visibles=True):
             'medias': persona[int(.75 * alto):int(.90 * alto)],
             'zapatillas': persona[int(.88 * alto):],
         })
-    return {nombre: zona for nombre, zona in zonas.items()
-            if min(zona.shape[:2]) >= 9
-            and cv2.Laplacian(cv2.cvtColor(zona, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var() >= 9}
+    return zonas
 
-def recortes_persona(frame, box, incluir_inferior=False):
-    """Extrae regiones por proporciones de la caja en el video original."""
+
+def regiones_de_caja(frame, box, incluir_inferior=False):
+    """Aplica los mismos limites a la imagen y a su mascara alineada."""
     x1, y1, x2, y2 = map(int, box)
     h, w = frame.shape[:2]
     x1, x2 = max(0, x1), min(w, x2)
@@ -32,14 +31,24 @@ def recortes_persona(frame, box, incluir_inferior=False):
     alto, ancho = persona.shape[:2]
     zonas = {'cuerpo': (0, 1, 0, 1), 'cabeza': (.12, .88, 0, .22),
              'shorts': (.12, .88, .48, .76), 'dorsal': (.15, .85, .16, .63)}
-    salida = {}
-    for nombre, (xa, xb, ya, yb) in zonas.items():
-        recorte = persona[int(ya * alto):int(yb * alto), int(xa * ancho):int(xb * ancho)]
-        if recorte.size and min(recorte.shape[:2]) >= (24 if nombre == 'cabeza' else 16):
-            if nombre == 'shorts' or cv2.Laplacian(cv2.cvtColor(recorte, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var() >= 15:
-                salida[nombre] = recorte.copy()
+    salida = {nombre: persona[int(ya * alto):int(yb * alto), int(xa * ancho):int(xb * ancho)]
+              for nombre, (xa, xb, ya, yb) in zonas.items()}
     if incluir_inferior:
-        salida.update(recortes_inferiores(persona, pies_visibles=y2 < h - 2))
+        salida.update(zonas_inferiores(persona, pies_visibles=y2 < h - 2))
+    return salida
+
+
+def recortes_persona(frame, box, incluir_inferior=False):
+    """Extrae regiones con resolución y contraste suficientes."""
+    salida = {}
+    for nombre, recorte in regiones_de_caja(frame, box, incluir_inferior).items():
+        inferior = nombre in ('short_lateral', 'medias', 'zapatillas')
+        lado_minimo = 9 if inferior else 24 if nombre == 'cabeza' else 16
+        if min(recorte.shape[:2]) < lado_minimo:
+            continue
+        contraste = 9 if inferior else 15
+        if nombre == 'shorts' or cv2.Laplacian(cv2.cvtColor(recorte, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var() >= contraste:
+            salida[nombre] = recorte if inferior else recorte.copy()
     return salida
 
 

@@ -2,7 +2,6 @@
 import cv2
 import base64
 import json
-from sympy import fps
 import torch
 import numpy as np
 from time import perf_counter
@@ -11,12 +10,15 @@ from functools import partial
 from pathlib import Path
 from deteccion.jugadores import DetectorJugadores, posible_jugador as filtrar_jugador
 from identidad.seguimiento_jugadores import SeguimientoJugadores
+from identidad.seguimiento_individual import ESTADOS, SOLAPE_LIMPIO, SeguimientoIndividual
 from cancha.deteccion_piso import obtener_contorno_cancha, pies_sobre_piso
 from deteccion.lector_dorsal import LectorDorsal
+from deteccion.pose_individual import PoseIndividual
 from deteccion.regiones_apariencia import descriptor_rapido, recortar_camiseta, recortes_persona
 from equipos.aprendizaje_video import aprender_uniformes_video
 from equipos.clasificacion_siglip import obtener_caracteristicas, obtener_histograma_hsv
 from equipos.uniformes_partido import clasificar_uniforme_azul_blanco
+from equipos.uniformes import color_central
 from interfaz.presentacion_equipos import dibujar_jugador as rotular_jugador
 from video.movimiento_camara import MovimientoCamara
 from video.opciones import parsear_opciones
@@ -26,7 +28,6 @@ from deteccion.consenso_dorsales import ControlDorsales
 from interfaz.vista_individual import VistaIndividual
 from interfaz.presentacion_individual import agregar_mapa, resaltar_jugador
 from cancha.referencias import cargar_referencias
-from video.refinado_individual import refinar_exportacion
 from identidad.reconciliacion_pistas import fila_pista
 
 # ==========================================
@@ -60,6 +61,7 @@ INTERVALO_SIGLIP = 15
 USAR_SIGLIP = False
 CRUCES_LARGOS = False
 USAR_REID = RUTA_PESOS.is_file()
+USAR_POSE = True
 INTERVALO_REID = 10
 
 MODELO_YOLO = str(Path(__file__).resolve().parents[1].joinpath("yolo11s.pt"))
@@ -105,10 +107,11 @@ if __name__ == '__main__':
         SEGUNDOS_PROCESAR = opciones.segundos
     elif MODO_SELECCION:
         SEGUNDOS_PROCESAR = 0
-    USAR_OCR_DORSALES = (USAR_OCR_DORSALES or opciones.verificar_dorsales) and not opciones.sin_ocr
+    USAR_OCR_DORSALES = (MODO_INDIVIDUAL or USAR_OCR_DORSALES or opciones.verificar_dorsales) and not opciones.sin_ocr
     SALIDA = opciones.salida
     USAR_SIGLIP = opciones.siglip
     USAR_REID = USAR_REID and not opciones.sin_reid and not USAR_SIGLIP
+    USAR_POSE = not opciones.sin_pose
 
 # ==========================================
 # CARGAR MODELOS
@@ -197,9 +200,11 @@ def procesar_video():
     # HISTORIALES
     # ======================================
 
-    # La asociacion de identidades es la misma en modo grupal e individual.
-    # La seleccion individual solo filtra que jugador se dibuja y se analiza.
+    # El tracker grupal presenta las opciones del clic inicial. Después,
+    # la identidad elegida se decide directamente sobre las detecciones.
     seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)))
+    individual = SeguimientoIndividual(fps, USAR_REID, CRUCES_LARGOS) if MODO_INDIVIDUAL else None
+    pose = PoseIndividual(DEVICE) if MODO_INDIVIDUAL and USAR_POSE else None
     vista_individual = None
     if MODO_SELECCION:
         try:
@@ -224,6 +229,7 @@ def procesar_video():
     control_dorsales = ControlDorsales(max_edad=max(30,int(fps*5)), separacion=max(1,int(fps/10)))
     cache_apariencia = {}
     cache_reid = {}
+    pistas_limpias = set()
     reidentificador = Reidentificador(DEVICE) if USAR_REID else None
     print('Reidentificacion OSNet x0.25:', 'activa' if reidentificador else 'desactivada')
     diagnostico = []
@@ -276,7 +282,7 @@ def procesar_video():
             movimiento_camara = MovimientoCamara(detectar_cortes=MODO_SELECCION)
         matriz_camara = movimiento_camara.actualizar(frame)
         corte_camara = movimiento_camara.corte
-        if cambio_plano:
+        if cambio_plano or (individual is not None and corte_camara):
             seguimiento.cambio_de_plano()
         if cambio_plano or corte_camara:
             cancha_estable = None
@@ -307,7 +313,16 @@ def procesar_video():
                 thickness=3,
                 lineType=cv2.LINE_AA
             )
-        if not plano_cercano:
+        if individual is not None:
+            if cambio_plano or corte_camara:
+                cache_reid.clear()
+                cache_apariencia.clear()
+                for raw in pistas_limpias:
+                    control_dorsales.descartar(raw)
+                pistas_limpias.clear()
+            individual.preparar_cuadro(None if CAMARA_FIJA else matriz_camara, cambio_plano or corte_camara)
+        activo_individual = individual is not None and individual.id is not None
+        if not plano_cercano and not activo_individual:
             seguimiento.compensar_camara(matriz_camara)
         inicio_apariencia = perf_counter()
         boxes = resultados[0].boxes
@@ -323,6 +338,12 @@ def procesar_video():
         recuadros_pendientes = []
         duplicados_descartados = 0
         ids_ocr = set()
+        if individual is not None and (plano_cercano or boxes is None):
+            for raw in pistas_limpias:
+                cache_reid.pop(raw, None)
+                cache_apariencia.pop(raw, None)
+                control_dorsales.descartar(raw)
+            pistas_limpias.clear()
         if plano_cercano and boxes is not None:
             recuadros_pendientes = list(zip(boxes.xyxy.cpu().numpy(), boxes.conf.cpu().numpy()))
         if boxes is not None and not plano_cercano:
@@ -350,11 +371,15 @@ def procesar_video():
             areas = np.prod(coordenadas[:,2:] - coordenadas[:,:2], axis=1)
             solapes = intersecciones / np.maximum(areas[:,None] + areas[None,:] - intersecciones, 1e-8)
             np.fill_diagonal(solapes, 0)
+            # IoU puede ser bajo si una caja pequeña queda dentro de otra.
+            contenciones = intersecciones / np.maximum(np.minimum(areas[:, None], areas[None, :]), 1e-8)
+            np.fill_diagonal(contenciones, 0)
             for indice, (box, raw_id, confianza) in enumerate(zip(
                 coordenadas, ids_raw,
                 confianzas
             )):
-                conocido = seguimiento.conocido(raw_id, box, contador)
+                conocido = (individual.coincide_local(raw_id, box, contador) if activo_individual
+                            else seguimiento.conocido(raw_id, box, contador))
                 if not conocido and not posible_jugador(box, frame, cancha):
                     continue
                 camiseta = recortar_camiseta(frame, box)
@@ -362,18 +387,32 @@ def procesar_video():
                     recuadros_pendientes.append((box, float(confianza)))
                     continue
                 histograma = obtener_histograma_hsv(camiseta)
-                regiones = recortes_persona(frame, box)
+                regiones = recortes_persona(frame, box, incluir_inferior=MODO_INDIVIDUAL)
                 solape = float(solapes[indice].max(initial=0.))
+                contencion = float(contenciones[indice].max(initial=0.))
                 pendientes.append((box, raw_id, float(confianza), camiseta, histograma, regiones,
-                                   solape > .20, solape))
+                                   solape > .20, solape, contencion))
 
+            if individual is not None:
+                limpios = {r[1] for r in pendientes if r[1] >= 0 and r[7] <= SOLAPE_LIMPIO and r[8] <= .30}
+                for raw in pistas_limpias ^ limpios:
+                    cache_reid.pop(raw, None)
+                    cache_apariencia.pop(raw, None)
+                    control_dorsales.descartar(raw)
+                pistas_limpias = limpios
+            refrescar_individual = activo_individual and individual.buscar_reid(pendientes, contador)
+            intervalo_reid = max(3, round(.17 * fps)) if activo_individual else INTERVALO_REID
             if reidentificador is not None:
                 if vista_individual:
                     for p in pendientes:
                         if p[6]:
                             cache_reid.pop(p[1], None)
-                refrescar_reid = [p for p in pendientes if not p[6] and 'cuerpo' in p[5] and
-                                  (p[1] not in cache_reid or contador - cache_reid[p[1]][0] >= INTERVALO_REID)]
+                refrescar_reid = [
+                    p for p in pendientes if not p[6] and 'cuerpo' in p[5]
+                    and (individual is None or p[1] in pistas_limpias)
+                    and (not activo_individual or refrescar_individual or p[1] == individual.ultimo_raw)
+                    and (p[1] not in cache_reid or contador - cache_reid[p[1]][0] >= intervalo_reid
+                         or (refrescar_individual and p[2] >= .25))]
                 for inicio in range(0, len(refrescar_reid), 8):
                     lote_reid = refrescar_reid[inicio:inicio + 8]
                     embeddings = reidentificador.extraer([p[5]['cuerpo'] for p in lote_reid])
@@ -388,14 +427,15 @@ def procesar_video():
                 nuevos = extraer_caracteristicas([p[3] for p in lote_nuevo])
                 for registro, vector in zip(lote_nuevo, nuevos):
                     cache_apariencia[registro[1]] = (contador, vector)
-            hacer_ocr = lector_dorsal.disponible and contador % intervalo_ocr == 0
+            turno_ocr = max(1, round(.13 * fps)) if activo_individual else intervalo_ocr
+            hacer_ocr = lector_dorsal.disponible and contador % turno_ocr == 0
             candidatos_ocr = []
             recortes_ocr = {}
             # Posicion, color y regiones baratas se actualizan en TODOS los frames.
             for inicio in range(0, len(pendientes), 8):
                 lote = pendientes[inicio:inicio + 8]
                 for registro in lote:
-                    box, raw_id, confianza, camiseta, histograma, regiones, ocluido, solape = registro
+                    box, raw_id, confianza, camiseta, histograma, regiones, ocluido, solape, contencion = registro
                     partes = {nombre: descriptor_rapido(recorte)
                               for nombre, recorte in regiones.items() if nombre != 'dorsal'}
                     if USAR_SIGLIP:
@@ -403,6 +443,7 @@ def procesar_video():
                     else:
                         # Mismo descriptor y dimension durante toda la ejecucion.
                         vector = descriptor_rapido(np.asarray(camiseta)[:, :, ::-1].copy())
+                    color_uniforme = color_central(np.asarray(camiseta)) if individual is not None else None
                     if UNIFORMES_AZUL_BLANCO:
                         equipo_torso = clasificar_uniforme_azul_blanco(camiseta)
                         equipo, equipo_fuerte = clasificar_uniforme_azul_blanco(
@@ -410,7 +451,8 @@ def procesar_video():
                         uniforme_contradictorio = equipo_torso in (0, 1) and equipo is None
                         sim_siglip, sim_hsv = 0.0, 0.0
                     else:
-                        equipo, equipo_fuerte = uniformes.clasificar(camiseta)
+                        equipo, equipo_fuerte = (uniformes.clasificar_color(color_uniforme) if individual is not None
+                                                else uniformes.clasificar(camiseta))
                         uniforme_contradictorio = False
                         sim_siglip, sim_hsv = 0., 0.
                     deteccion = {
@@ -420,34 +462,56 @@ def procesar_video():
                         'partes': partes, 'dorsal': None,
                         'dorsal_lectura': None, 'dorsal_verificado': False,
                         'equipo_fuerte': equipo_fuerte,
+                        'color_uniforme': color_uniforme,
                         'uniforme_contradictorio': uniforme_contradictorio,
                         'reid': cache_reid.get(raw_id, (None, None))[1],
+                        'reid_frame': cache_reid.get(raw_id, (None, None))[0],
                         'ocluido': ocluido,
                         'solape': solape,
+                        'contencion': contencion,
                         'sim_siglip': sim_siglip or 0.0,
                         'sim_hsv': sim_hsv or 0.0,
                     }
                     detecciones.append(deteccion)
                     if (hacer_ocr and raw_id >= 0 and raw_id not in recortes_ocr
                             and not ocluido and 'dorsal' in regiones
-                            and equipo in (0, 1) and equipo_fuerte):
+                            and (individual is None or raw_id in pistas_limpias)
+                            and (individual.equipo_compatible(deteccion) if activo_individual
+                                 else equipo in (0, 1) and equipo_fuerte)):
                         candidatos_ocr.append(deteccion)
                         recortes_ocr[raw_id] = regiones['dorsal']
 
-            enfoque = seguimiento.prioridad_dorsal if MODO_SELECCION else None
-            for candidato in control_dorsales.elegir(candidatos_ocr, contador, tope_ocr, enfoque):
+            if activo_individual and pose is not None and pose.modelo is not None:
+                seleccion_pose = pose.candidatos(individual, detecciones, contador, hacer_ocr)
+                pose.extraer(frame, detecciones, seleccion_pose)
+                for d in seleccion_pose:
+                    raw = d['raw_id']
+                    if (hacer_ocr and 'torso_pose' in d and raw in pistas_limpias
+                            and raw not in recortes_ocr and individual.equipo_compatible(d)):
+                        candidatos_ocr.append(d)
+                        recortes_ocr[raw] = d['torso_pose']
+            enfoque = (individual.prioridad_ocr if activo_individual else
+                       seguimiento.prioridad_dorsal if MODO_SELECCION else None)
+            presupuesto_ocr = 2 if activo_individual and contador > individual.ultimo_frame + 1 else tope_ocr
+            for candidato in control_dorsales.elegir(candidatos_ocr, contador, presupuesto_ocr, enfoque):
                 raw = candidato['raw_id']
-                lectura = lector_dorsal.leer(recortes_ocr[raw])
+                leer = lector_dorsal.leer_individual if activo_individual else lector_dorsal.leer
+                lectura = leer(recortes_ocr[raw])
+                if lectura is None and 'torso_pose' in candidato and candidato['torso_pose'] is not recortes_ocr[raw]:
+                    lectura = lector_dorsal.leer(candidato['torso_pose'])
                 candidato['dorsal_lectura'] = lectura
                 control_dorsales.registrar(raw, lectura, contador)
                 ids_ocr.add(raw)
             for deteccion in detecciones:
-                if deteccion['ocluido']:
+                if deteccion['ocluido'] or (individual is not None and deteccion['raw_id'] not in pistas_limpias):
                     continue
                 dorsal = control_dorsales.confirmado(deteccion['raw_id'], contador,
                                                      reciente=control_dorsales.separacion)
                 deteccion['dorsal'] = dorsal
                 deteccion['dorsal_verificado'] = dorsal is not None
+                if activo_individual:
+                    deteccion['dorsal_repetido'] = control_dorsales.consenso(
+                        deteccion['raw_id'], contador, 2, reciente=max(3, round(.5 * fps)))
 
         inicio_asociacion = perf_counter()
         if MODO_INDIVIDUAL:
@@ -455,10 +519,24 @@ def procesar_video():
                                             d['equipo'] if d['equipo_fuerte'] else None,
                                             d['ocluido'], d['dorsal_lectura']) for d in detecciones
                                   if d['raw_id'] >= 0)
-        visibles = seguimiento.actualizar(detecciones, contador, permitir_seleccion=(
-            MODO_SELECCION and inicio_exportacion is None))
-        predicciones = ([] if plano_cercano else
-                        seguimiento.predecir(contador, ancho, alto, visibles))
+        if vista_individual:
+            cajas = boxes.xyxy.cpu().numpy() if boxes is not None else []
+        if activo_individual:
+            vista_individual.preparar_plano(frame, cajas, plano_cercano)
+            calibracion = vista_individual.calibracion_actual
+            if calibracion is not None and individual.punto_cancha is not None:
+                for d in detecciones:
+                    if individual.limpia(d):
+                        d['punto_cancha'] = vista_individual.proyeccion.proyectar(
+                            d['box'], frame.shape, calibracion)
+            observado = individual.actualizar(detecciones, contador, frame.shape[:2])
+            visibles = [observado] if observado is not None else []
+            predicciones = []
+        else:
+            visibles = seguimiento.actualizar(detecciones, contador, permitir_seleccion=(
+                MODO_SELECCION and inicio_exportacion is None))
+            predicciones = ([] if plano_cercano else
+                            seguimiento.predecir(contador, ancho, alto, visibles))
         fin_asociacion = perf_counter()
         if contador % 300 == 0:
             control_dorsales.limpiar(contador)
@@ -466,21 +544,23 @@ def procesar_video():
                                 if contador - v[0] <= max(300, fps * 15)}
             cache_reid = {k: v for k, v in cache_reid.items() if contador - v[0] <= max(300, fps * 15)}
         cantidad_clasificados = len(visibles)
-        cantidad_bloqueados = sum(t['id'] is not None for t in seguimiento.tracks)
+        cantidad_bloqueados = 1 if activo_individual else sum(t['id'] is not None for t in seguimiento.tracks)
+        recuperaciones = individual.recuperaciones if individual is not None else seguimiento.recuperaciones
         diagnostico.append({
             'frame': contador, 'segundo_video': SEGUNDO_INICIO + contador / fps,
             'yolo': cantidad_yolo, 'aptas_para_tracking': len(detecciones),
             'confirmados_visibles': cantidad_clasificados,
             'ids_reservados': cantidad_bloqueados,
-            'recuperaciones': seguimiento.recuperaciones,
+            'recuperaciones': recuperaciones,
             'camara_compensada': matriz_camara is not None,
             'cambio_de_plano': bool(cambio_plano or movimiento_camara.corte),
             'primer_plano': plano_cercano, 'predicciones': len(predicciones),
             'duplicados_descartados': duplicados_descartados,
             'intentos_ocr': len(ids_ocr),
             'lecturas_ocr': sum(d['dorsal_lectura'] is not None for d in detecciones),
-            'ids_con_dorsal': sum(seguimiento.dorsal_confirmado(t) is not None
-                                  for t in seguimiento.tracks if t['id'] is not None),
+            'ids_con_dorsal': (int(individual.dorsal is not None) if activo_individual else
+                               sum(seguimiento.dorsal_confirmado(t) is not None
+                                   for t in seguimiento.tracks if t['id'] is not None)),
             'ms_detector': (inicio_camara - inicio_detector) * 1000,
             'ms_camara': (inicio_apariencia - inicio_camara) * 1000,
             'ms_apariencia_ocr': (inicio_asociacion - inicio_apariencia) * 1000,
@@ -502,11 +582,10 @@ def procesar_video():
                             0.0, 0.0, 0.0, dorsal=jugador['dorsal'],
                             estado=f"Predicho {jugador['frames_predichos']}f")
         if vista_individual:
-            cajas = boxes.xyxy.cpu().numpy() if boxes is not None else []
             try:
                 continuar = vista_individual.presentar(frame, cajas, visibles, plano_cercano,
                                                         seguimiento.seleccionables_pendientes(),
-                                                        seguimiento.confirmar_pendiente)
+                                                        seguimiento.confirmar_pendiente, preparado=activo_individual)
             except RuntimeError:
                 cap.release()
                 if writer is not None:
@@ -531,6 +610,16 @@ def procesar_video():
                 visibles.append(promocionado)
                 diagnostico[-1]['confirmados_visibles'] += 1
                 diagnostico[-1]['ids_reservados'] = sum(t['id'] is not None for t in seguimiento.tracks)
+            if individual is not None and id_seleccionado is not None and individual.id is None:
+                elegido = vista_individual.seleccionado()
+                if elegido is not None:
+                    original = next((d for d in detecciones if d['raw_id'] == elegido['raw_id']), elegido)
+                    if pose is not None:
+                        pose.extraer(frame, detecciones, [original])
+                    observado = individual.seleccionar(elegido, original, contador, frame.shape[:2])
+                    visibles = vista_individual.visibles = [observado]
+                    diagnostico[-1]['confirmados_visibles'] = 1
+                    diagnostico[-1]['ids_reservados'] = 1
             if MODO_EQUIPO and equipo_seleccionado is None and id_seleccionado is not None:
                 elegido = next((j for j in visibles if j['jugador_id'] == id_seleccionado), None)
                 if elegido is None:
@@ -540,6 +629,8 @@ def procesar_video():
                     equipo_seleccionado = equipo
                     print(f"Equipo {('A' if equipo == 0 else 'B')} seleccionado. Siguiendo a todos sus jugadores...")
         for jugador in visibles:
+            if MODO_INDIVIDUAL and jugador['jugador_id'] != id_seleccionado:
+                continue
             if MODO_EQUIPO and equipo_seleccionado is not None and jugador['equipo'] != equipo_seleccionado:
                 continue
             trayectorias.append({
@@ -569,7 +660,7 @@ def procesar_video():
                 f"Frame {contador} | Video: {SEGUNDO_INICIO + contador / fps:.1f}s "
                 f"| YOLO: {cantidad_yolo} | IDs asociados: {cantidad_clasificados} "
                 f"| Sin confirmar: {len(recuadros_pendientes)} | IDs reservados: {cantidad_bloqueados}"
-                f" | Recuperados: {seguimiento.recuperaciones}"
+                f" | Recuperados: {recuperaciones}"
                 f" | Predichos: {len(predicciones)} | Primer plano: {plano_cercano}"
                 f" | Duplicados descartados: {duplicados_descartados} | OCR: {len(ids_ocr)} intentos"
             )
@@ -580,10 +671,39 @@ def procesar_video():
         # ==================================
 
         jugador = None
-        if MODO_INDIVIDUAL:
-            vista_individual.registrar(contador, cambio_de_plano=diagnostico[-1]['cambio_de_plano'])
+        if individual is not None:
+            punto = vista_individual.registrar(contador, cambio_de_plano=diagnostico[-1]['cambio_de_plano'],
+                                               mostrar_ultima_posicion=False)
+            if individual.ultimo_frame == contador:
+                individual.punto_cancha = punto
             jugador = vista_individual.jugador_para_video()
-            imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR)
+            lider = individual.candidato
+            evidencia = individual.evidencia
+            diagnostico[-1].update(estado_individual=individual.estado, fuente_individual=individual.fuente,
+                                  candidato_local=lider.raw if lider else evidencia.get('raw'),
+                                  pista_original=evidencia.get('original'),
+                                  error_original=evidencia.get('error_original'),
+                                  original_limpia=evidencia.get('original_limpia'),
+                                  original_protegida=evidencia.get('protegida'),
+                                  segundo_candidato=evidencia.get('segundo'),
+                                  descartados_por_dorsal=','.join(evidencia.get('descartados', [])),
+                                  rechazos_transferencia=','.join(evidencia.get('rechazos', [])),
+                                  dorsal_inicial=individual.dorsal_inicial,
+                                  votos_candidato=lider.votos if lider else evidencia.get('votos'),
+                                  distancia_kalman=evidencia.get('distancia'),
+                                  similitud_visual=evidencia.get('apariencia'),
+                                  similitud_osnet=evidencia.get('osnet'),
+                                  pose_activa=pose is not None and pose.modelo is not None,
+                                  regiones_pose=evidencia.get('regiones_pose'),
+                                  partes_pose_comparadas=evidencia.get('partes_pose'),
+                                  voto_actual=evidencia.get('voto'),
+                                  votos_borde=evidencia.get('votos_borde'),
+                                  entrada_hacia_dentro=evidencia.get('hacia_dentro'),
+                                  margen_candidato=individual.margen,
+                                  pistas_ajenas=len(individual.otros),
+                                  dorsal_elegido=individual.dorsal,
+                                  identidad_en_pausa=individual.id is not None and jugador is None)
+            imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR, estado=ESTADOS[individual.estado])
             if vista_individual.id is not None:
                 agregar_mapa(imagen, vista_individual.recorrido.lienzo)
         if writer is not None:
@@ -596,9 +716,8 @@ def procesar_video():
                 ok, jpeg = cv2.imencode('.jpg', previa, [cv2.IMWRITE_JPEG_QUALITY, 72])
                 if ok:
                     estado = 'Sin identificar'
-                    if MODO_INDIVIDUAL and jugador is not None:
-                        estado = ('Última posición' if jugador.get('posicion_anterior') else
-                                  'Solape parcial' if jugador.get('ocluido') else 'Jugador visible')
+                    if individual is not None:
+                        estado = ESTADOS[individual.estado]
                     elif MODO_EQUIPO:
                         estado = f"Equipo {'A' if equipo_seleccionado == 0 else 'B'}" if equipo_seleccionado is not None else 'Seleccioná un jugador del equipo'
                     elif not MODO_INDIVIDUAL:
@@ -652,23 +771,6 @@ def procesar_video():
             cv2.destroyAllWindows()
         except cv2.error:
             pass
-
-    if MODO_INDIVIDUAL and vista_individual and inicio_exportacion is not None:
-        print("Revisando reapariciones del jugador seleccionado...")
-        try:
-            refinado = refinar_exportacion(
-                VIDEO, SALIDA, trayectorias, diagnostico, id_seleccionado,
-                SEGUNDO_INICIO, inicio_exportacion, contador, lector=lector_dorsal,
-                referencias=referencias, excluir_inferior=excluir, camara_fija=CAMARA_FIJA,
-                dispositivo_reid=DEVICE, pistas_locales=pistas_locales,
-                uniformes=uniformes, reid_cruces=USAR_REID, cruces_largos=CRUCES_LARGOS,
-                nombre_jugador=NOMBRE_JUGADOR, identidad_estricta=True)
-            if refinado is not None:
-                _, extras, dorsal = refinado
-                identificacion = f"Dorsal {dorsal}" if dorsal else "Jugador seleccionado"
-                print(f"{identificacion}: se recuperaron {extras} cuadros adicionales.")
-        except (ImportError, RuntimeError, OSError, cv2.error) as error:
-            print("No se pudo completar el refinado:", error)
 
     print("\nProcesamiento finalizado.")
     print("Video generado:", SALIDA)

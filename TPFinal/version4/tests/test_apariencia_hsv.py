@@ -67,6 +67,13 @@ class AparienciaHSVTest(unittest.TestCase):
         self.assertAlmostEqual(float(b.sum()), 1.)
         self.assertFalse(np.allclose(a, b))
 
+    def test_una_parte_localizada_usa_un_tercio_del_vector(self):
+        region = np.full((30, 30, 3), 120, np.uint8)
+        espacial = descriptor_rapido(region)
+        local = descriptor_rapido(region, franjas=1)
+        self.assertEqual(espacial.size, 3 * local.size)
+        self.assertAlmostEqual(float(np.linalg.norm(local)), 1., places=5)
+
     def test_recortes_chicos_producen_vectores_finitos_de_longitud_constante(self):
         chico = descriptor_rapido(np.full((1, 1, 3), 100, np.uint8))
         grande = descriptor_rapido(np.full((30, 30, 3), 100, np.uint8))

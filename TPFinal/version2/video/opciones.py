@@ -33,6 +33,7 @@ def parsear_opciones(video, segundo_inicio):
     parser.add_argument('--verificar-dorsales', action='store_true', help='Validar identidad con consenso OCR, con presupuesto limitado')
     parser.add_argument('--siglip', action='store_true', help='Apariencia profunda; mucho mas lento en CPU')
     parser.add_argument('--sin-reid', action='store_true', help='Solo color y textura, sin OSNet')
+    parser.add_argument('--sin-pose', action='store_true', help='Usar regiones fijas en el seguimiento individual')
     parser.add_argument('--cruces-largos', action='store_true',
                         help='Probar recuperación de hasta tres segundos con OSNet')
     parser.add_argument('--salida', default='diagnostico_tracking.mp4')

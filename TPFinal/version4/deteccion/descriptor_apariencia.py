@@ -12,13 +12,34 @@ NUCLEO_LBP = np.ones((3, 3), np.uint8)
 DIMENSION_FRANJA = 12 * 4 + 8 + 10 + 10
 
 
-def hsv_reducido(bgr):
+def tabla_lbp_uniforme():
+    """Mapea c?digos de ocho bits a nueve patrones uniformes y uno residual."""
+    codigos = np.arange(256, dtype=np.uint8)
+    bits = (codigos[:, None] >> np.arange(8, dtype=np.uint8)) & 1
+    transiciones = np.count_nonzero(bits != np.roll(bits, 1, axis=1), axis=1)
+    return np.where(transiciones <= 2, bits.sum(axis=1), 9).astype(np.uint8)
+
+
+BINES_LBP = tabla_lbp_uniforme()
+
+
+def hsv_reducido(bgr, mascara=None):
     """Acota el costo por región, conservando la relación de aspecto."""
     alto, ancho = bgr.shape[:2]
     escala = min(1., 36 / ancho, 54 / alto)
-    reducido = (cv2.resize(bgr, (max(3, round(ancho * escala)), max(3, round(alto * escala))),
-                           interpolation=cv2.INTER_AREA) if escala < 1. else bgr)
-    return cv2.cvtColor(reducido, cv2.COLOR_BGR2HSV)
+    if escala >= 1.:
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV), mascara
+    tamano = max(3, round(ancho * escala)), max(3, round(alto * escala))
+    if mascara is None:
+        reducido = cv2.resize(bgr, tamano, interpolation=cv2.INTER_AREA)
+        return cv2.cvtColor(reducido, cv2.COLOR_BGR2HSV), None
+
+    # Promediar solamente píxeles de persona: el antialiasing no debe mezclar el piso.
+    validos = (mascara > 0).astype(np.float32)
+    cobertura = cv2.resize(validos, tamano, interpolation=cv2.INTER_AREA)
+    suma = cv2.resize(bgr * validos[..., None], tamano, interpolation=cv2.INTER_AREA)
+    reducido = np.rint(suma / np.maximum(cobertura[..., None], 1e-8)).clip(0, 255).astype(np.uint8)
+    return cv2.cvtColor(reducido, cv2.COLOR_BGR2HSV), cobertura >= .65
 
 
 def textura_lbp(valor, pesos):
@@ -27,9 +48,11 @@ def textura_lbp(valor, pesos):
     if min(alto, ancho) < 3:
         return np.zeros(10, dtype=np.float32)
     centro = valor[1:-1, 1:-1]
-    bits = np.stack([valor[y:y + alto - 2, x:x + ancho - 2] >= centro for y, x in VECINOS_LBP])
-    transiciones = np.count_nonzero(bits != np.roll(bits, 1, axis=0), axis=0)
-    bins = np.where(transiciones <= 2, np.count_nonzero(bits, axis=0), 9)
+    codigo = np.zeros(centro.shape, dtype=np.uint8)
+    for i, (y, x) in enumerate(VECINOS_LBP):
+        vecino = valor[y:y + alto - 2, x:x + ancho - 2]
+        codigo |= np.left_shift(vecino >= centro, i, dtype=np.uint8)
+    bins = BINES_LBP[codigo]
     validos = cv2.erode((pesos > 0).astype(np.uint8), NUCLEO_LBP)[1:-1, 1:-1]
     return histograma_ponderado(bins, pesos[1:-1, 1:-1] * validos, 10)
 
@@ -38,14 +61,16 @@ def normalizar(vector):
     return vector / max(float(np.linalg.norm(vector)), 1e-8)
 
 
-def descriptor_espacial(hsv, fondo):
+def descriptor_espacial(hsv, fondo, franjas=3, *, mascara=None):
     bloques = []
-    for franja in np.array_split(hsv, 3, axis=0):
+    regiones = np.array_split(hsv, franjas, axis=0) if franjas > 1 else (hsv,)
+    mascaras = (None,) * len(regiones) if mascara is None else np.array_split(mascara, len(regiones), axis=0)
+    for franja, silueta in zip(regiones, mascaras):
         # El tamaño mínimo de los recortes normales garantiza tres franjas.
         if not franja.size:
             bloques.append(np.zeros(DIMENSION_FRANJA, dtype=np.float32))
             continue
-        pesos = pesos_apariencia(franja, fondo)
+        pesos = pesos_apariencia(franja, fondo, mascara=silueta)
         valor = franja[..., 2]
         tono_saturacion = histograma_hs(franja, pesos)
         brillo = histograma_ponderado(valor // 32, pesos, 8)
@@ -56,13 +81,15 @@ def descriptor_espacial(hsv, fondo):
     return normalizar(np.concatenate(bloques).astype(np.float32))
 
 
-def descriptor_rapido(bgr, fondo=None):
-    """Une tres franjas horizontales con máscara y textura propias."""
-    return descriptor_espacial(hsv_reducido(bgr), fondo)
+def descriptor_rapido(bgr, fondo=None, *, franjas=3, mascara=None):
+    """Describe el cuerpo por franjas o una parte ya localizada como una sola región."""
+    hsv, mascara_reducida = hsv_reducido(bgr, mascara)
+    return descriptor_espacial(hsv, fondo, franjas, mascara=mascara_reducida)
 
 
-def apariencia_camiseta(bgr, fondo=None):
+def apariencia_camiseta(bgr, fondo=None, *, mascara=None):
     """Reutiliza HSV reducido para el descriptor, histograma y colores dominantes."""
-    hsv = hsv_reducido(bgr)
-    pesos = pesos_apariencia(hsv, fondo)
-    return descriptor_espacial(hsv, fondo), histograma_hs(hsv, pesos, (18, 8)), paleta_hsv(hsv, pesos)
+    hsv, mascara_reducida = hsv_reducido(bgr, mascara)
+    pesos = pesos_apariencia(hsv, fondo, mascara=mascara_reducida)
+    vector = descriptor_espacial(hsv, fondo, mascara=mascara_reducida)
+    return vector, histograma_hs(hsv, pesos, (18, 8)), paleta_hsv(hsv, pesos)

@@ -29,6 +29,10 @@ class UniformesVideo:
 
     def clasificar(self, rgb, shorts=None):
         color = color_central(np.asarray(rgb)) if rgb is not None else None
+        return self.clasificar_color(color)
+
+    def clasificar_color(self, color):
+        """Clasifica una mediana CIELAB ya calculada."""
         if color is None or self.centros is None:
             return None, False
         distancias = np.linalg.norm(self.centros - color, axis=1)

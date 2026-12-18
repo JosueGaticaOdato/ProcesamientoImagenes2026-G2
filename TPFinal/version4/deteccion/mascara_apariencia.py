@@ -49,8 +49,10 @@ def pesos_elipticos(alto, ancho):
     return np.maximum(0., 1. - x[None, :] ** 2 - .45 * y[:, None] ** 2)
 
 
-def pesos_apariencia(hsv, fondo=None):
+def pesos_apariencia(hsv, fondo=None, *, mascara=None):
     pesos = pesos_elipticos(*hsv.shape[:2])
+    if mascara is not None:
+        return np.where(mascara, pesos, 0.)
     if fondo is None:
         return pesos
     # Proteger el centro incluso si la ropa coincide con el color del piso.

@@ -17,7 +17,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
     """Coordina la asignacion y conserva los IDs aunque se pierda su observacion."""
 
     def __init__(self, ventana=10, memoria=90, conservador=False, verificar_elegido=False,
-                 proteger_individual=False, diagnostico_reaparicion=False):
+                 proteger_individual=False):
         self.ventana = ventana
         self.memoria = memoria
         self.tracks = []
@@ -28,7 +28,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
         self.id_prioritario = None
         self.conservador = conservador
         self.verificar_elegido = verificar_elegido
-        self.reaparicion = ReaparicionIndividual(diagnostico_reaparicion) if proteger_individual else None
+        self.reaparicion = ReaparicionIndividual() if proteger_individual else None
 
     def elegido(self):
         if self.id_prioritario is None:
@@ -46,10 +46,10 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
             return True
         return deteccion['raw_id'] == self.reaparicion.raw_autorizado
 
-    def anotar_asociacion(self, track, deteccion, motivo):
-        if self.reaparicion is not None and self.id_prioritario is not None and track['id'] == self.id_prioritario:
-            self.reaparicion.anotar(deteccion['raw_id'], asociacion=motivo)
-        return 1000.
+    def recuperacion_por_partes(self, track, deteccion):
+        return (self.reaparicion is not None and self.id_prioritario is not None
+                and track['id'] == self.id_prioritario
+                and self.reaparicion.raw_autorizado_partes == deteccion['raw_id'])
 
     @staticmethod
     def centro(box):
@@ -76,18 +76,6 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
             if not duplicado:
                 elegidos.append(i)
         return sorted(elegidos)
-
-    def anotar_costos(self, indices, disponibles, detecciones, costos, filtrados, limite):
-        fila = next((k for k, i in enumerate(indices) if self.tracks[i]['id'] == self.id_prioritario), None)
-        if fila is None:
-            return
-        for j, d in enumerate(disponibles):
-            raw = detecciones[d]['raw_id']
-            if raw != self.reaparicion.raw_autorizado or costos[fila, j] >= 1000.:
-                continue
-            motivo = ('costo_alto' if costos[fila, j] >= limite else
-                      'asociacion_ambigua' if filtrados[fila, j] >= limite else 'costo_aceptado')
-            self.reaparicion.anotar(raw, asociacion=motivo, costo=float(costos[fila, j]))
 
     def confirmar_pendiente(self, clave, objetivo=None):
         track = self.pendientes.get(clave)
@@ -121,7 +109,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
             elegido['aliases'] = track['aliases']
             elegido['espacio_valido'] = True
             self.tracks = [t for t in self.tracks if t is not track]
-        if not elegido['galeria']:
+        if not elegido['galeria'] and not muestra.get('apariencia_dudosa'):
             elegido['galeria'].append(muestra)
         elegido['asignado_frame'] = frame
         self.fijar_ancla(elegido)
@@ -172,10 +160,7 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
             if confirmados:
                 ambiguas_locales = self.columnas_con_identidad_ambigua(costos, limite=limite)
                 detecciones_ambiguas.update(disponibles[j] for j in ambiguas_locales)
-                filtrados = self.asociaciones_inequivocas(costos, limite=limite)
-                if self.reaparicion is not None and self.reaparicion.traza is not None:
-                    self.anotar_costos(indices, disponibles, detecciones, costos, filtrados, limite)
-                costos = filtrados
+                costos = self.asociaciones_inequivocas(costos, limite=limite)
             matriz = np.concatenate([costos, np.full((len(indices), len(indices)), limite)], axis=1)
             filas, columnas = linear_sum_assignment(matriz)
             nuevos = [(indices[int(i)], disponibles[int(j)]) for i, j in zip(filas, columnas)
@@ -201,6 +186,9 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
         for i, j in pares:
             track, deteccion = self.tracks[i], detecciones[j]
             anterior = track['historia'][-1] if track['historia'] else None
+            if (self.recuperacion_por_partes(track, deteccion) and anterior is not None
+                    and (anterior['frame'] != frame - 1 or anterior['raw_id'] != deteccion['raw_id'])):
+                self.recuperaciones += 1
             if not track.get('espacio_valido', True):
                 track['historia'].clear()
                 track['espacio_valido'] = True
@@ -208,7 +196,8 @@ class SeguimientoJugadores(ContinuidadPistas, MovimientoPistas, DorsalesPistas,
             opuesto = (track['equipo'] is not None and deteccion['equipo'] is not None
                        and track['equipo'] != deteccion['equipo']
                        and deteccion.get('equipo_fuerte', False))
-            dudosa = (deteccion.get('uniforme_contradictorio', False) or deteccion.get('ocluido', False) or
+            dudosa = (deteccion.get('apariencia_dudosa', False) or deteccion.get('uniforme_contradictorio', False)
+                      or deteccion.get('ocluido', False) or
                       (track['id'] is not None and
                        (deteccion['equipo'] != track['equipo'] or not deteccion.get('equipo_fuerte', False))))
             parcial = (self.reaparicion is not None and self.reaparicion.continuidad_parcial

@@ -21,6 +21,12 @@ class DiagnosticoCuadro:
                     recuperaciones=seguimiento.recuperaciones, camara_compensada=plano.matriz is not None,
                     cambio_de_plano=plano.cambio or plano.corte, primer_plano=plano.cercano,
                     predicciones=len(predicciones), duplicados_descartados=duplicados,
+                    mascaras_persona=sum(d.get('mascara_persona', False) for d in detecciones),
+                    apariencias_dudosas=sum(d.get('apariencia_dudosa', False) for d in detecciones),
+                    candidatos_bpbreid=sum(d.get('similitud_bpbreid') is not None for d in detecciones),
+                    recuperado_bpbreid=(seguimiento.reaparicion is not None
+                        and any(seguimiento.reaparicion.raw_autorizado_partes == d['raw_id']
+                                and d['jugador_id'] == seguimiento.id_prioritario for d in visibles)),
                     perfiles_piernas=sum(d.get('perfil_piernas') is not None for d in detecciones),
                     colores_zapatillas=sum(d.get('color_zapatillas') is not None for d in detecciones),
                     identidad_en_pausa=identidad_en_pausa,

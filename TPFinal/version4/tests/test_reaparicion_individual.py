@@ -91,6 +91,49 @@ class ReaparicionIndividualTest(unittest.TestCase):
                                            deteccion(frame, raw=9, similitud=.855)))
         self.assertIsNone(self.seguimiento.reaparicion.raw_autorizado)
 
+    def test_bpbreid_recupera_un_raw_nuevo_con_ocultacion_parcial(self):
+        self.assertFalse(self.visibles(1))
+        for frame in (2, 3, 4):
+            elegido = dict(deteccion(frame, raw=9, similitud=.60, solape=.15), similitud_bpbreid=.93)
+            rival = dict(deteccion(frame, raw=10, similitud=.62), similitud_bpbreid=.79)
+            visibles = self.visibles(frame, elegido, rival)
+            if frame < 4:
+                self.assertFalse(visibles)
+        self.assertEqual(visibles[0]['raw_id'], 9)
+        self.assertTrue(visibles[0]['ocluido'])
+        self.assertEqual(self.seguimiento.recuperaciones, 1)
+
+    def test_bpbreid_y_osnet_en_desacuerdo_dejan_la_identidad_pendiente(self):
+        self.assertFalse(self.visibles(1))
+        for frame in (2, 3, 4, 5):
+            elegido = dict(deteccion(frame, raw=9, similitud=.60), similitud_bpbreid=.93)
+            rival = dict(deteccion(frame, raw=10, similitud=.95), similitud_bpbreid=.79)
+            self.assertFalse(self.visibles(frame, elegido, rival))
+        self.assertIsNone(self.seguimiento.reaparicion.candidato)
+
+    def test_bpbreid_admite_menor_margen_si_osnet_corrobora_al_mismo_jugador(self):
+        self.assertFalse(self.visibles(1))
+        for frame in (2, 3, 4):
+            elegido = dict(deteccion(frame, raw=9, similitud=.94), similitud_bpbreid=.87)
+            rival = dict(deteccion(frame, raw=10, similitud=.65), similitud_bpbreid=.81)
+            visibles = self.visibles(frame, elegido, rival)
+        self.assertEqual(visibles[0]['raw_id'], 9)
+        self.assertEqual(self.seguimiento.reaparicion.raw_autorizado_partes, 9)
+
+    def test_mascara_ambigua_conserva_continuidad_pero_no_autoriza_reaparicion(self):
+        galeria = self.seguimiento.elegido()['galeria']
+        for frame in range(1, 7):
+            observacion = dict(deteccion(frame), apariencia_dudosa=True)
+            self.assertTrue(self.visibles(frame, observacion))
+        self.assertEqual([m['frame'] for m in galeria], [0])
+        self.assertFalse(self.visibles(7))
+        for frame in range(8, 12):
+            observacion = dict(deteccion(frame, raw=9), apariencia_dudosa=True)
+            self.assertFalse(self.visibles(frame, observacion))
+        for frame in (12, 13):
+            self.assertFalse(self.visibles(frame, deteccion(frame, raw=9)))
+        self.assertTrue(self.visibles(14, deteccion(14, raw=9)))
+
     def test_no_cuenta_un_embedding_del_cuadro_anterior(self):
         self.assertFalse(self.visibles(1))
         for frame in (2, 3, 4, 5):
@@ -102,20 +145,13 @@ class ReaparicionIndividualTest(unittest.TestCase):
         self.assertFalse(self.visibles(1))
         self.assertTrue(self.visibles(2, deteccion(2, raw=9, dorsal='22')))
 
-    def test_la_traza_distingue_una_muestra_vieja_y_un_corte_de_camara(self):
-        guardia = self.seguimiento.reaparicion
-        guardia.diagnostico = True
+    def test_recupera_la_identidad_despues_del_corte_con_tres_vistas_frescas(self):
         self.assertFalse(self.visibles(1))
         self.assertFalse(self.visibles(2, deteccion(2, fresca=False)))
-        self.assertEqual(guardia.traza.candidatos[4]['motivo'], 'vector_anterior')
-        self.assertEqual(guardia.traza.candidatos[4]['edad_osnet'], 1)
         self.seguimiento.cambio_de_plano()
         for frame in (3, 4):
             self.assertFalse(self.visibles(frame, deteccion(frame)))
         self.assertTrue(self.visibles(5, deteccion(5)))
-        self.assertEqual(guardia.traza.candidatos[4]['motivo'], 'reaparicion')
-        self.assertEqual(guardia.traza.candidatos[4]['asociacion'], 'corte_camara')
-        self.assertTrue(guardia.traza.candidatos[4]['evaluada_en_galeria'])
 
     def test_en_un_corte_se_reinicia_la_racha_de_comprobacion(self):
         self.assertFalse(self.visibles(1))

@@ -87,8 +87,13 @@ class MemoriaIdentidad:
         """Comparar trayectoria nueva estable con galeria de identidad perdida."""
         if reservado['equipo'] != equipo:
             return 1000.0
-        a = list(reservado.get('galeria', [])) or list(reservado['historia'])
-        b = list(candidato['historia'])
+        if candidato['historia'][-1].get('apariencia_dudosa'):
+            return 1000.0
+        a = list(reservado.get('galeria', [])) or [
+            m for m in reservado['historia'] if not m.get('apariencia_dudosa')]
+        b = [m for m in candidato['historia'] if not m.get('apariencia_dudosa')]
+        if not a:
+            return 1000.0
         if not self.autoriza_elegido(reservado, b[-1]):
             return 1000.
         dorsal_a = self.dorsal_confirmado(reservado)
@@ -167,11 +172,6 @@ class MemoriaIdentidad:
                         or self.reaparicion_prioritaria(t, candidato, equipo, frame)]
         puntuados = sorted([(self.costo_reidentificacion(t, candidato, equipo), t)
                             for t in perdidos], key=lambda par: par[0])
-        if self.reaparicion is not None and self.reaparicion.traza is not None:
-            for costo, t in puntuados:
-                if t['id'] == self.id_prioritario and self.autoriza_elegido(t, ultima):
-                    self.reaparicion.anotar(ultima['raw_id'], costo_galeria=float(costo) if costo < 1000. else None,
-                                            evaluada_en_galeria=True)
         usa_reid = any(m.get('reid') is not None for m in candidato['historia'])
         limite = (.105 if usa_reid else .065) if self.conservador else (.32 if usa_reid else .15)
         if not puntuados or puntuados[0][0] >= limite:

@@ -173,14 +173,11 @@ class Peticion(BaseHTTPRequestHandler):
                 azul_blanco = datos.get('azul_blanco', False)
                 camara_fija = datos.get('camara_fija', False)
                 calibracion = datos.get('calibracion')
-                depurar = datos.get('depurar_reaparicion', False)
                 if (camara_fija or calibracion is not None) and modo_analisis != 'individual':
                     raise ValueError('La calibración requiere el modo individual.')
-                if depurar and modo_analisis != 'individual':
-                    raise ValueError('El diagnóstico visual requiere el modo individual.')
                 if calibracion is not None:
                     validar_referencias(calibracion)
-                if any(type(v) is not bool for v in (datos.get('ocr'), usar_reid, azul_blanco, camara_fija, depurar)):
+                if any(type(v) is not bool for v in (datos.get('ocr'), usar_reid, azul_blanco, camara_fija)):
                     raise ValueError('Opciones de análisis inválidas.')
                 if not requiere_seleccion:
                     punto = None
@@ -205,7 +202,7 @@ class Peticion(BaseHTTPRequestHandler):
                                                          mensaje='Analizando el video…', modo=modo_analisis)
                     Thread(target=self.app.procesar, args=(id_trabajo, video, inicio, duracion,
                            punto, datos['ocr'], nombre, modo_analisis, usar_reid, azul_blanco,
-                           calibracion, camara_fija, depurar), daemon=True).start()
+                           calibracion, camara_fija), daemon=True).start()
                 self.responder({'id': id_trabajo}, 202)
             else:
                 self.send_error(404)

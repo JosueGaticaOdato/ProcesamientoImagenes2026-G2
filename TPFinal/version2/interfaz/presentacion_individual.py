@@ -20,13 +20,13 @@ def rotulo(nombre):
     return np.asarray(imagen)[:, :, ::-1]
 
 
-def resaltar_jugador(frame, jugador, nombre=None):
+def resaltar_jugador(frame, jugador, nombre=None, *, estado='Buscando al jugador seleccionado'):
     gris = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     imagen = cv2.cvtColor(gris, cv2.COLOR_GRAY2BGR)
     if jugador is None:
-        cv2.putText(imagen, 'Buscando al jugador seleccionado', (18, max(24, frame.shape[0] - 18)),
+        cv2.putText(imagen, estado, (18, max(24, frame.shape[0] - 18)),
                     cv2.FONT_HERSHEY_SIMPLEX, .65, (0, 0, 0), 4, cv2.LINE_AA)
-        cv2.putText(imagen, 'Buscando al jugador seleccionado', (18, max(24, frame.shape[0] - 18)),
+        cv2.putText(imagen, estado, (18, max(24, frame.shape[0] - 18)),
                     cv2.FONT_HERSHEY_SIMPLEX, .65, (245, 245, 245), 1, cv2.LINE_AA)
         return imagen
     if jugador is not None:

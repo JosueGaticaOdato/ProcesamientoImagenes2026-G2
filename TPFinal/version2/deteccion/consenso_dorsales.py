@@ -21,11 +21,15 @@ class ControlDorsales:
         historia.append((frame, numero))
 
     def confirmado(self, raw_id, frame, reciente=None):
+        return self.consenso(raw_id, frame, 3, reciente)
+
+    def consenso(self, raw_id, frame, cantidad, reciente=None):
+        """Exige lecturas coincidentes de cuadros distintos y espaciados."""
         historia = list(self.lecturas.get(raw_id, []))
         vigentes = [(f,n) for f,n in historia if frame-f <= self.max_edad]
-        if len(vigentes) < 3:
+        if cantidad < 1 or len(vigentes) < cantidad:
             return None
-        ultimas = vigentes[-3:]
+        ultimas = vigentes[-cantidad:]
         if len({n for _,n in ultimas}) != 1:
             return None
         if reciente is not None and frame-ultimas[-1][0] > reciente:
@@ -58,3 +62,8 @@ class ControlDorsales:
         self.lecturas = {raw:h for raw,h in self.lecturas.items()
                          if h and frame-h[-1][0] <= self.max_edad}
         self.intentos = {raw:f for raw,f in self.intentos.items() if frame-f <= self.max_edad}
+
+    def descartar(self, raw_id):
+        """Invalida el consenso cuando la pista se rompe o entra en un cruce."""
+        self.lecturas.pop(raw_id, None)
+        self.intentos.pop(raw_id, None)

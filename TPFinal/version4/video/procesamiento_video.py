@@ -10,16 +10,15 @@ import torch
 from cancha.estado_camara import EstadoCamara
 from deteccion.cajas import CajasLocales, preparar_recortes
 from deteccion.jugadores import DetectorJugadores, posible_jugador
+from deteccion.segmentacion_personas import SegmentadorPersonas
 from equipos.aprendizaje_video import aprender_uniformes_video
 from identidad.evidencia import EvidenciaVisual
 from identidad.seguimiento_jugadores import SeguimientoJugadores
 from interfaz.avance_web import AvanceWeb
 from interfaz.resultado_cuadro import ResultadoCuadro
-from interfaz.sobreimpresion_reaparicion import dibujar_depuracion, registro_cuadro
-from video.configuracion import CONFIANZA_TRACKING, MODELO_YOLO, TRACKER, YOLO_IMGSZ
+from video.configuracion import CONFIANZA_TRACKING, MODELO_SEGMENTACION, MODELO_YOLO, TRACKER, YOLO_IMGSZ
 from video.diagnostico import DiagnosticoCuadro
 from video.exportacion import Exportacion
-from video.exportacion_depuracion import ExportacionDepuracion
 from video.lectura import abrir_tramo, posicionar
 
 
@@ -64,14 +63,18 @@ class Corrida:
         self.uniformes = uniformes
         self.evidencia = evidencia
         self.dispositivo = dispositivo
+        self.segmentador = None
+        if not opciones.sin_segmentacion:
+            if MODELO_SEGMENTACION.is_file():
+                print('Cargando YOLO11s-seg para la apariencia.', flush=True)
+                self.segmentador = SegmentadorPersonas(MODELO_SEGMENTACION, YOLO_IMGSZ, dispositivo)
+            else:
+                print('Sin pesos de segmentación. Se usará el recorte HSV.', flush=True)
         self.camara = EstadoCamara()
         self.seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(tramo.fps * 3)),
-                                                  proteger_individual=opciones.individual,
-                                                  diagnostico_reaparicion=opciones.depurar_reaparicion)
+                                                  proteger_individual=opciones.individual)
         self.resultado = ResultadoCuadro(opciones, tramo)
         self.exportacion = Exportacion(opciones.salida, tramo)
-        self.depuracion = (ExportacionDepuracion(self.exportacion.carpeta, tramo)
-                           if opciones.depurar_reaparicion else None)
         self.avance = AvanceWeb(tramo) if opciones.avance_web else None
 
     def ejecutar(self, captura):
@@ -87,8 +90,6 @@ class Corrida:
             self.exportacion.finalizar(self.uniformes, self.resultado)
         finally:
             self.exportacion.cerrar()
-            if self.depuracion is not None:
-                self.depuracion.cerrar()
 
     def procesar_cuadro(self, indice, frame):
         diagnostico = DiagnosticoCuadro()
@@ -106,10 +107,13 @@ class Corrida:
         if not plano.cercano:
             self.seguimiento.compensar_camara(plano.matriz)
 
-        descartes = {} if self.depuracion is not None else None
+        segmentacion = None
+        if self.segmentador is not None and not plano.cercano and len(cajas.ids):
+            segmentacion = self.segmentador.obtener(frame, cajas.coordenadas)
+        diagnostico.etapa('segmentacion')
         recortes, pendientes, duplicados = preparar_recortes(
             frame, cajas, plano, indice, self.seguimiento, self.filtrar,
-            self.uniformes, self.opciones.uniformes_azul_blanco, descartes=descartes)
+            self.uniformes, self.opciones.uniformes_azul_blanco, segmentacion=segmentacion)
         detecciones, intentos = self.evidencia.obtener(recortes, indice, self.seguimiento)
         diagnostico.etapa('apariencia_ocr')
 
@@ -119,6 +123,8 @@ class Corrida:
                         self.seguimiento.predecir(indice, self.tramo.ancho, self.tramo.alto, visibles))
         diagnostico.etapa('asociacion')
         self.resultado.seleccionar(frame, cajas.coordenadas, plano, visibles, self.seguimiento)
+        if self.evidencia.bpbreid is not None:
+            self.evidencia.bpbreid.registrar_referencia(self.resultado.vista.seleccionado(), recortes)
         self.exportacion.registrar_pistas(indice, detecciones, self.seguimiento.rechazos_piernas)
 
         self.exportacion.diagnostico.append(diagnostico.fila(
@@ -133,14 +139,8 @@ class Corrida:
         if self.resultado.vista is None or self.resultado.id_seleccionado is not None:
             self.exportacion.abrir(indice)
             self.exportacion.escribir(imagen, indice)
-            previa = imagen
-            if self.depuracion is not None:
-                registro = registro_cuadro(self.seguimiento, self.resultado, self.tramo, indice,
-                                            plano, cajas, descartes, self.evidencia.osnet is not None)
-                previa = dibujar_depuracion(frame, registro)
-                self.depuracion.escribir(previa, registro)
             if self.avance is not None:
-                self.avance.publicar(previa, indice, estado)
+                self.avance.publicar(imagen, indice, estado)
 
     def refinar(self):
         from video.refinado_individual import refinar_exportacion

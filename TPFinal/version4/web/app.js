@@ -1,7 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const estado = { cuadro: null, origen: null, punto: null, modo: 'cuadro', tipoAnalisis: 'individual',
-  ultimoModo: 'individual', ocupado: false, cargando: false, peticion: 0,
-  visorNormal: null, visorDepuracion: null, mostrandoDepuracion: false };
+  ultimoModo: 'individual', ocupado: false, cargando: false, peticion: 0 };
 const numerico = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 
 function aviso(mensaje, error = false) {
@@ -35,8 +34,7 @@ function modo(mostrar) {
   $('avance-visor').hidden = mostrar !== 'seguimiento';
   $('visor-vacio').hidden = mostrar !== 'cuadro' || Boolean(estado.cuadro);
   $('modo-visor').textContent = mostrar === 'cuadro' ? 'Reproducir original' : 'Volver al cuadro inicial';
-  $('visor-titulo').textContent = mostrar === 'procesado'
-    ? (estado.mostrandoDepuracion ? 'Diagnóstico visual' : 'Video procesado')
+  $('visor-titulo').textContent = mostrar === 'procesado' ? 'Video procesado'
     : mostrar === 'seguimiento' ? 'Seguimiento preliminar' : 'Vista del partido';
   $('modo-visor').disabled = mostrar === 'seguimiento' || !estado.cuadro;
   $('transporte').hidden = mostrar === 'procesado' || mostrar === 'seguimiento';
@@ -197,7 +195,7 @@ function seleccionar(x, y) {
 function bloquear(ocupado) {
   estado.ocupado = ocupado;
   for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr',
-    'osnet', 'azul-blanco', 'camara-fija', 'calibracion', 'depurar-reaparicion']) $(id).disabled = ocupado;
+    'osnet', 'azul-blanco', 'camara-fija', 'calibracion']) $(id).disabled = ocupado;
   document.querySelectorAll('input[name="modo-seguimiento"]').forEach((radio) => { radio.disabled = ocupado; });
   $('duracion').disabled = ocupado || $('hasta-final').checked;
   $('linea').disabled = ocupado || Number($('linea').max) <= 0;
@@ -224,8 +222,6 @@ async function mostrarResultados(trabajo) {
   enlace('descargar-estadisticas', archivos['estadisticas_individual.json'] || archivos['resumen_tracking.json']);
   enlace('descargar-pistas', archivos['pistas_locales.csv']);
   enlace('descargar-diagnostico', archivos['diagnostico.json']);
-  enlace('descargar-depuracion', archivos['video_depuracion.mp4']);
-  enlace('descargar-reaparicion', archivos['reaparicion.jsonl']);
   $('carpeta').textContent = trabajo.carpeta;
   for (const [id, nombre] of [['recorrido', 'recorrido_individual.png'], ['calor', 'mapa_calor_individual.png']]) {
     $(id).hidden = !archivos[nombre];
@@ -234,10 +230,11 @@ async function mostrarResultados(trabajo) {
       $(id).querySelector('a').href = archivos[nombre];
     }
   }
-  estado.visorNormal = archivos['visor.mp4'] || archivos['video.mp4'];
-  estado.visorDepuracion = archivos['visor_depuracion.mp4'] || archivos['video_depuracion.mp4'];
-  $('alternar-depuracion').hidden = !estado.visorDepuracion;
-  if (estado.visorNormal) mostrarVideoProcesado(Boolean(estado.visorDepuracion));
+  const visor = archivos['visor.mp4'] || archivos['video.mp4'];
+  if (visor) {
+    $('procesado').src = visor;
+    modo('procesado');
+  }
   const contenedor = $('metricas');
   contenedor.replaceChildren();
   if (!archivos['estadisticas_individual.json']) return;
@@ -258,21 +255,6 @@ async function mostrarResultados(trabajo) {
     contenedor.append(tarjeta);
   }
 }
-
-function mostrarVideoProcesado(depuracion, segundo = 0) {
-  const origen = depuracion ? estado.visorDepuracion : estado.visorNormal;
-  const reproductor = $('procesado');
-  estado.mostrandoDepuracion = depuracion;
-  $('alternar-depuracion').textContent = depuracion ? 'Ver video normal' : 'Ver diagnóstico visual';
-  reproductor.onloadedmetadata = () => {
-    reproductor.currentTime = Math.min(segundo, reproductor.duration || segundo);
-  };
-  reproductor.src = origen;
-  modo('procesado');
-}
-
-$('alternar-depuracion').addEventListener('click', () =>
-  mostrarVideoProcesado(!estado.mostrandoDepuracion, $('procesado').currentTime));
 
 function mostrarPrevia(previa) {
   $('avance-imagen').src = 'data:image/jpeg;base64,' + previa.jpeg;
@@ -324,10 +306,7 @@ $('original').addEventListener('pause', () => {
   }
 });
 $('procesado').addEventListener('error', () => {
-  if (estado.modo !== 'procesado') return;
-  aviso(estado.mostrandoDepuracion
-    ? 'Este formato no se puede reproducir acá. Usá Descargar video de diagnóstico.'
-    : 'Este formato no se puede reproducir acá. Usá Descargar MP4.');
+  if (estado.modo === 'procesado') aviso('Este formato no se puede reproducir acá. Usá Descargar MP4.');
 });
 document.querySelector('label[for="carga"]').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') {
@@ -412,7 +391,6 @@ $('formulario').addEventListener('submit', async (e) => {
       osnet: $('osnet').checked,
       azul_blanco: $('azul-blanco').checked,
       camara_fija: individual && $('camara-fija').checked,
-      depurar_reaparicion: individual && $('depurar-reaparicion').checked,
       calibracion,
     };
     const respuesta = await pedir('/api/analizar', {

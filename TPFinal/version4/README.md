@@ -44,12 +44,44 @@ El bucle vive en `Corrida.procesar_cuadro`. Cada corrida tiene su captura, detec
 ## Qué analiza HSV
 
 - **Para clasificar el equipo con el preset azul y blanco**, se usa la camiseta. El recorte toma el 60 % central del ancho de la caja y va del 18 % al 55 % de su alto. Las reglas miden las proporciones de azul, blanco y gris y la mediana del brillo. Cuando hay un recorte válido del short, su brillo y proporción de blanco pueden descartar una clasificación contradictoria.
-- **Para comparar apariencia**, el descriptor separa tres franjas horizontales y aplica una máscara elíptica por franja. Cuando la cancha respalda una muestra HSV tomada bajo los pies, descarta píxeles periféricos parecidos al piso y protege el centro del recorte.
+- **Para comparar apariencia**, el descriptor separa cuerpo y camiseta en tres franjas horizontales. Los recortes de cabeza, short, lateral del short, medias y calzado se describen como una región cada uno. Cada región aplica una máscara elíptica. Cuando la cancha respalda una muestra HSV tomada bajo los pies, descarta píxeles periféricos parecidos al piso y protege el centro del recorte.
 - Cada franja aporta un histograma H–S, un histograma de brillo, momentos de color HSV y textura LBP sobre V. Los momentos de H usan estadística circular, incluida la asimetría de los residuos respecto del tono medio. Los descriptores de camiseta, cuerpo, cabeza, shorts, medias y calzado se comparan por coseno.
 - La camiseta aporta además un histograma H–S ponderado, comparado mediante la afinidad de Bhattacharyya, y una paleta de hasta dos colores extraídos con K-means en HSV circular. La paleta guarda la proporción de cada color y se compara por distancia de transporte para aportar un costo acotado, incluso si los colores intercambian su orden.
 - **En el modo automático**, el equipo se asigna por la mediana del color central de la camiseta en CIELAB y su distancia a los perfiles aprendidos con K-means++. La mediana CIELAB usa el recorte central y excluye fondo periférico cuando se puede estimar. La paleta HSV aporta evidencia de asociación de pistas.
 
+## Segmentación de persona
+
+Cuando está presente `modelos/yolo11s-seg.pt`, la web y la consola usan YOLO11s-seg para obtener una silueta por persona. El detector YOLO11s y BoT-SORT siguen a cargo de las cajas y las pistas locales. La silueta se alinea con una caja solo si ambas coinciden de forma inequívoca. Los histogramas, momentos, paleta y textura LBP usan únicamente los píxeles de esa silueta. Al reducir la imagen, el color se promedia dentro de la máscara y el LBP exige vecinos válidos. El aprendizaje de equipos y las entradas de OSNet conservan sus recortes habituales.
+
+Si falta una máscara en una caja aislada, se usa el recorte HSV habitual. Durante un cruce, si una máscara compite por dos cajas o comparte demasiados píxeles con otra persona, ese cuadro no aporta muestras de identidad ni cuenta para confirmar una reaparición. Una pista visible puede seguir con continuidad geométrica. Si el jugador queda oculto, la recuperación espera los cuadros claros y la evidencia de identidad del modo individual.
+
+En una instalación nueva, descargá los pesos oficiales desde `version4` para activar la segmentación.
+
+```powershell
+Invoke-WebRequest -Uri "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-seg.pt" -OutFile "modelos/yolo11s-seg.pt"
+```
+
+La opción `--sin-segmentacion` reproduce el recorte HSV anterior desde consola. El diagnóstico JSON registra `mascaras_persona`, `apariencias_dudosas` y `ms_segmentacion` para comparar ambas corridas.
+
 ## Reapariciones en modo individual
+
+### BPBreID por partes
+
+Si está presente `modelos/bpbreid_occluded_duke_hrnet32.pt`, el modo individual usa BPBreID HRNet-W32 como evidencia adicional de reaparición. Toma una referencia del jugador elegido cuando hay un recorte claro. Al perder continuidad, compara en lote los candidatos del mismo equipo cuando este se conoce. El puntaje exige al menos dos partes visibles en ambos recortes y un margen frente al siguiente candidato. La misma pista local debe sostener la evidencia durante tres cuadros. Un desacuerdo entre BPBreID y OSNet deja el ID pendiente; los recortes ambiguos quedan fuera de la referencia y de la comparación.
+
+La web lo activa al encontrar el modelo. Durante la búsqueda, BPBreID revisa candidatos cada tres cuadros y pasa a evaluar cada cuadro cuando hay una racha de confirmación. En consola, `--sin-bpbreid` permite comparar con la recuperación habitual. `diagnostico.json` registra cuántos candidatos comparó BPBreID y cuándo recuperó al jugador.
+
+Para preparar el modelo en otro equipo, descargá `bpbreid_occluded_duke_hrnet32_10670.pth` de los [pesos oficiales](https://github.com/VlSomers/bpbreid#download-the-pre-trained-models) y ejecutá desde `version4`:
+
+```powershell
+git clone https://github.com/VlSomers/bpbreid.git "$env:TEMP/bpbreid"
+python -m pip install yacs PyYAML
+python preparar_bpbreid.py --origen "$env:TEMP/bpbreid" --checkpoint "ruta\bpbreid_occluded_duke_hrnet32_10670.pth"
+```
+
+El exportador requiere PyTorch 2.6 o posterior para leer el checkpoint con carga segura. YACS se usa para instanciar la arquitectura HRNet original durante la exportación. La app carga el archivo de inferencia exportado con PyTorch.
+
+### Continuidad e identidad
 
 Si el jugador se pierde, cambia de ID local o cruza con otra persona, la vista queda en pausa. El ID lógico se valida de nuevo con tres cuadros claros consecutivos, descriptores OSNet recalculados y una diferencia suficiente frente a otros candidatos. Un dorsal confirmado del mismo equipo también permite reanudar. Con OSNet y OCR desactivados, el modo individual mantiene la continuidad visible y deja pendientes las reapariciones. El refinado conserva los huecos marcados como identidad pendiente. Una pista ya confirmada puede continuar durante un solape leve y breve si su caja sigue siendo inequívoca. Esos cuadros aparecen como solape parcial y quedan fuera de la galería y de las mediciones de cancha.
 
@@ -58,12 +90,6 @@ Se compara el perfil de color por franjas entre la rodilla y el tobillo cuando l
 Para distinguir el calzado se estima por separado su color en la parte inferior de la caja, si tiene suficiente resolución y se distingue del piso. La comparación requiere varias observaciones limpias y aporta una penalización acotada al costo de asociación.
 
 El diagnóstico por cuadro incluye la cantidad de perfiles y colores de calzado disponibles y de candidatos rechazados por esta evidencia. Si el perfil es insuficiente, la asociación usa las otras señales. Los rechazos se conservan en el CSV de pistas y durante el refinado.
-
-## Diagnóstico visual de identidad
-
-En modo individual, activá **Mostrar diagnóstico visual** junto a las opciones de cancha. La vista preliminar dibuja los candidatos principales sobre los cuadros originales. Cada caja muestra su ID local (`T`). Verde marca al jugador confirmado, celeste al candidato autorizado por la validación de reaparición, ámbar a un candidato evaluado por apariencia y gris a una detección sin puntaje de apariencia. Las cajas grises también indican descartes previos por el filtro de jugador, duplicados u otros filtros. El panel muestra el segundo original, la similitud OSNet propia y la del mejor rival conocido, los cuadros de confirmación y el motivo de descarte o espera. `YOLO / Evaluadas` indica cuántas cajas llegaron desde YOLO y cuántas pasaron a la validación de identidad.
-
-Al terminar, el reproductor permite alternar entre el video normal y el diagnóstico. `video_depuracion.mp4` muestra la primera pasada cuadro por cuadro. `reaparicion.jsonl` guarda una línea por cuadro con todos los candidatos evaluados, cajas, puntajes y decisiones de la validación y la asignación, incluida la afinidad HSV y la distancia de paletas cuando se comparan. Desde consola se activa con `--depurar-reaparicion` junto con `--individual`.
 
 ## Calibración de cancha
 

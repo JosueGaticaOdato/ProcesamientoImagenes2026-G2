@@ -54,6 +54,17 @@ al utilizarse por primera vez.
 
 ## Seguimiento individual interactivo
 
+### Postura y color del piso
+
+En el modo individual, la web y la consola usan los [pesos oficiales YOLO11s-Pose](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-pose.pt) en `modelos/yolo11s-pose.pt`. Para comparar con la extracción clásica, agregá `--sin-pose` al comando de seguimiento. El modelo auxiliar requiere tiempo de inferencia adicional, especialmente en CPU.
+
+1. En el clic se obtiene una referencia. Durante la continuidad se muestrea al elegido cada tres cuadros y en los turnos de OCR y OSNet. Durante la búsqueda se procesan también candidatos compatibles. Si hay dos esqueletos igualmente plausibles dentro del recorte, se descarta la pose.
+2. Las articulaciones delimitan el torso, la cabeza y, por separado, el short, la media y el calzado de cada lado. La zona del calzado es una estimación alrededor del tobillo. Los píxeles compartidos con otra caja se excluyen. La confianza de los puntos y el área visible determinan la calidad de cada región.
+3. Se estima el fondo local en CIELAB a ambos lados del jugador y a distintas alturas. La máscara da más peso al centro de la región y reduce gradualmente el de los colores parecidos al fondo. Se calculan histogramas ponderados de HSV y textura sobre V.
+4. Se comparan regiones compartidas y se redistribuyen los pesos según su visibilidad. Si faltan puntos fiables o no hay suficiente información común se usan los descriptores clásicos. OSNet sigue recibiendo el recorte original. El OCR puede reintentar la lectura sobre el torso rectificado.
+
+En `metricas.csv`, `pose_activa` indica si el modelo está disponible, `regiones_pose` enumera las regiones extraídas de la caja aceptada y `partes_pose_comparadas` cuenta las regiones comunes del candidato evaluado en la recuperación. Una celda vacía puede corresponder a un cuadro sin muestreo o sin candidato.
+
 ### Interfaz web local
 
 Desde `TPFinal`, ejecutá:
@@ -64,7 +75,7 @@ python version2/app_web.py
 
 Se abre `http://127.0.0.1:8765`. Elegí un video del proyecto o abrí otro archivo, mové la línea de tiempo al segundo de inicio, marcá al jugador sobre el cuadro y elegí la duración. El resultado muestra el MP4, el recorrido, el mapa de calor y las métricas. Cada corrida se guarda en una carpeta propia bajo `resultados_web/`. Los videos abiertos desde fuera del proyecto se copian allí para el análisis local. Si FFmpeg está en el `PATH`, se genera también una copia compatible con el reproductor del navegador.
 
-Durante la primera pasada, el visor muestra el último cuadro procesado, su tiempo en el original y si el jugador está visible, parcialmente tapado o sin identificar. La vista preliminar se mantiene durante el refinado y se reemplaza por el reproductor cuando las exportaciones están listas.
+Durante el procesamiento, el visor muestra el último cuadro, su tiempo original y el estado del jugador. Al finalizar, se reemplaza por el reproductor del MP4.
 
 **Analizar otro jugador** vuelve al mismo cuadro inicial, limpia la selección y conserva el video, el intervalo y las opciones. Los resultados anteriores quedan en su carpeta.
 
@@ -107,42 +118,35 @@ Para probar cinco minutos desde el segundo 23:
 python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --minutos 5 --salida jugador_5_minutos.mp4
 ```
 
-Agregá `--verificar-dorsales` con EasyOCR instalado para sumar el reconocimiento
-neuronal del dorsal. En modo individual, el presupuesto de OCR prioriza al
-jugador elegido hasta confirmar su número y luego da preferencia a posibles
-reapariciones si se pierde. Se procesa hasta un recorte cada 15 cuadros y el
-número confirmado se combina con el equipo.
-Al terminar, el modo individual con OCR revisa otras pistas con evidencia del
-mismo dorsal y equipo. Puede completar lecturas revisando recortes del video
-original. Si confirma cuadros adicionales, actualiza el MP4 y guarda las
-asociaciones en `jugador_refinado.csv`.
+### Decisión de identidad
 
-El modo individual también guarda las cajas con Track ID en `pistas_locales.csv`,
-incluidas las pendientes de identidad. Al exportar, puede recuperar cuadros de un
-tramo continuo a partir de cajas confirmadas o de una reaparición verificada por
-dorsal. Los cuadros aportados figuran como `continuidad_pista` en el CSV refinado,
-que también guarda la caja en píxeles y la posición en metros cuando la cancha
-acepta la proyección.
-La herramienta `refinar_individual.py` carga automáticamente el CSV de pistas
-cuando está junto a `trayectorias.csv`.
+1. YOLO11s detecta personas y BoT-SORT produce IDs locales. La asociación grupal ofrece las cajas iniciales. El clic fija un ID lógico individual y, si hay un recorte limpio, una referencia de apariencia.
+2. El color de la camiseta y la clasificación del equipo acotan los candidatos. Se usa la mediana CIELAB de la camiseta cuando la clasificación automática no alcanza. Con EasyOCR habilitado, un dorsal confirmado y leído en el cuadro tiene prioridad si identifica a un único candidato compatible. Los votos OCR caducan al perder la pista o mezclar dos cajas.
+3. Con una caja continua, se comprueba la posición compensada por el movimiento de cámara y el solape con otras personas. Los recortes limpios y consistentes pueden aportar hasta tres vistas adicionales. Los cruces, pérdidas y reapariciones interrumpen esa actualización.
+4. Tras un cruce se comparan varias pistas con OSNet, HSV y los descriptores de camiseta, short, medias y zapatillas. Las pistas ajenas conservan su última posición limpia hasta 1,5 segundos durante una oclusión. Si un ID reaparece lejos de su posición y muy cerca del seleccionado, puede volver a competir. Durante los primeros 1,5 segundos de pérdida, un filtro de Kalman estima el centro y la velocidad y compensa el movimiento de cámara. La posición aporta el 62 % del puntaje y la apariencia el 38 %. OSNet es opcional en esta etapa. La predicción nunca se dibuja sola. Tras un corte, una salida probable o al vencer el plazo, se descartan los votos espaciales y se exige evidencia visual más fuerte. Si todavía falta la primera referencia limpia, sólo se puede retomar por movimiento la misma pista local sin competidores cercanos.
+   Cada pista guarda hasta siete muestras recientes. Se compara la mediana de sus puntajes y se exige ventaja sobre el segundo candidato. Se necesitan al menos dos votos favorables en pérdidas breves o cuatro en búsquedas largas, dos tercios de votos favorables y una observación favorable actual. Los votos pueden ser discontinuos. Con `--sin-reid` se exige mayor similitud de color y textura. `--cruces-largos` reduce el mínimo de similitud OSNet hasta los tres segundos si se conserva el historial de movimiento.
+5. Si falta evidencia, se conserva el ID y se deja el cuadro sin caja. Una desaparición junto a un borde con movimiento hacia afuera puede mostrarse como **Fuera de cámara (probable)**. El MP4, la trayectoria y el mapa se generan con las decisiones de esta pasada.
+6. Si una pista nueva entra por el mismo borde en los siguientes ocho segundos y avanza hacia el interior, puede recuperar el ID con dos votos fuertes durante los primeros 0,55 segundos de la pista. Ambos requieren OSNet, similitud visual y ventaja suficiente frente a otros candidatos. Un corte descarta la referencia del borde. En `metricas.csv`, `votos_borde` y `entrada_hacia_dentro` explican esta decisión y `fuente_individual` indica `reentrada` cuando se confirma.
 
-Por defecto los equipos se aprenden de recortes del video cerca de `--inicio`.
-La configuración aprendida se guarda en `uniformes.json` y se reutiliza
-durante el refinado. Los colores sin evidencia suficiente quedan sin equipo.
-`--uniformes-azul-blanco` permite reproducir la configuración específica
-de la prueba anterior.
-Con OCR, el refinado también busca el dorsal en tramos del tracker local
-que todavía no tienen identidad. Si confirma el número en tres cuadros
-distintos, al menos uno sin solape, incorpora las cajas limpias cercanas
-con el origen `dorsal_pista_local`. Una lectura parcial no suma un voto.
-Cuando una redetección por dorsal coincide inequívocamente con una caja de
-BoT-SORT, se extiende la observación hacia ambos lados. Esas cajas aparecen
-como `continuidad_dorsal` y las zonas ambiguas conservan sus huecos.
+Durante la búsqueda, `metricas.csv` registra el ID local que encabeza la comparación (`candidato_local`), sus votos favorables (`votos_candidato`), la diferencia de puntaje con el segundo (`margen_candidato`) y la cantidad de pistas independientes conocidas (`pistas_ajenas`). Si no hay segundo candidato, el margen queda vacío. Cuando se evalúa al líder, se registran también distancia_kalman (en alturas del jugador), similitud_visual, similitud_osnet y voto_actual. La fuente kalman identifica una recuperación espacial.
 
-El refinado revisa las pistas locales, las observaciones y los dorsales. Puede
-reanudar pistas o resolver tramos ambiguos con movimiento, equipo, apariencia y
-OSNet cuando sus pesos están instalados. El trazado de la cancha solo usa
-observaciones que pasan las validaciones geométricas.
+### Cruces y dorsales en el modo individual
+
+Mientras BoT-SORT conserve el ID, una oclusión parcial permite seguir la caja si su desplazamiento concuerda con Kalman y se distingue de las cajas vecinas. La galería y el recorrido quedan en pausa durante el solape. Si faltan regiones comparables, se exige mayor coincidencia geométrica. Al despejarse, la pista puede continuar sin reunir votos de recuperación. Tras una interrupción de hasta 0,30 segundos también se permite recuperar directamente el mismo ID con una caja limpia, apariencia compatible y ventaja espacial. Esta vía se desactiva ante cortes y salidas probables.
+
+En `metricas.csv`, `fuente_individual` distingue `continuidad_parcial` y `continuidad_tras_cruce`. Si la evidencia sigue siendo ambigua o no hay detección, se mantiene la predicción interna sin dibujar una caja estimada.
+
+Durante los primeros 1,5 segundos, los cambios de ID se filtran según el desplazamiento desde la última caja y el error respecto de Kalman. El radio base crece con el tiempo y se mide en alturas del jugador. Con una dirección definida se usa una elipse orientada según el movimiento. Si ambos apoyos se proyectan sobre la cancha, se aplica además un límite de 10 m/s con 0,85 m de tolerancia. Estos valores son parámetros iniciales. Los cortes y las salidas probables desactivan esa restricción espacial.
+
+Si la pista original sigue cerca de la predicción y mantiene una escala compatible, se conserva su posición aunque el recorte esté contaminado. Durante los primeros 0,6 segundos se espera a que se despeje. Después se pueden reunir votos de otras pistas, pero se mantiene la reserva mientras la original siga protegida y falte una comparación limpia dentro de la ventana espacial.
+
+Al comparar las pistas limpias, cambiar de ID en un cruce cuesta 0,10 puntos frente a la pista original y exige tres votos favorables y una ventaja de 0,075 si hay un segundo candidato. Para recuperar por apariencia con otro ID local se exige al menos 0,62 de similitud OSNet y 0,64 de apariencia. Sin referencia OSNet se exigen 0,76 de apariencia y dos regiones comparables. Un dorsal confirmado único y leído en el cuadro conserva prioridad entre los candidatos espacialmente compatibles. La columna `rechazos_transferencia` de `metricas.csv` indica el ID local descartado y la causa.
+
+EasyOCR prioriza la pista original y el candidato que compite con ella. Si falla la lectura normal, se vuelve a intentar con el centro del torso y contraste local (CLAHE). Una primera lectura limpia se conserva como referencia provisional. Si otra pista repite un dorsal diferente en dos cuadros espaciados, se descarta mientras esa evidencia siga vigente. Para confirmar el dorsal se mantienen las tres lecturas coincidentes. Desde la web se puede desmarcar **Usar el dorsal cuando sea legible**. En consola se desactiva con `--sin-ocr`.
+
+En `metricas.csv`, revisá `pista_original`, `original_protegida`, `original_limpia`, `error_original` (en alturas del jugador), `segundo_candidato`, `dorsal_inicial` y `descartados_por_dorsal` para interpretar cada cruce.
+
+`trayectorias.csv` guarda las observaciones del seleccionado y `pistas_locales.csv` conserva todas las detecciones aptas con ID local. `metricas.csv` registra el estado de identidad y la fuente de cada asociación. El aprendizaje de equipos sigue ejecutándose cerca de `--inicio` y guarda sus centros en `uniformes.json`. El preset `--uniformes-azul-blanco` aplica la calibración específica del partido original.
 
 ```powershell
 python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --segundos 20 --verificar-dorsales --salida jugador_20s.mp4
@@ -168,12 +172,7 @@ python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --s
   acumula observaciones desde la selección y la calibración. Los tramos se
   interrumpen cuando la identidad, la posición o la geometría quedan en duda.
 
-La asociación individual compara posición, movimiento, apariencia OSNet y, si
-está habilitado, consenso de dorsal. El filtro de Kalman de BoT-SORT sigue
-funcionando en el tracker base. Una reaparición larga requiere evidencia visual
-de una trayectoria candidata o un dorsal verificado. Uniformes y rasgos
-indistinguibles pueden dejar la identidad temporalmente sin resolver. La
-proyección estima el apoyo a partir del centro inferior de la caja de detección.
+La proyección estima el apoyo a partir del centro inferior de la caja de detección.
 
 ## Archivos versionados
 

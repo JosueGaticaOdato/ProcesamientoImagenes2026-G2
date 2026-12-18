@@ -65,3 +65,16 @@ class LectorDorsal:
         alto, ancho = torso.shape[:2]
         return self.leer(torso[round(.10 * alto):round(.78 * alto),
                                round(.08 * ancho):round(.92 * ancho)])
+
+    def leer_individual(self, torso):
+        """Reintenta una vez con contraste local y el centro del uniforme."""
+        numero = self.leer(torso)
+        if numero is not None or torso is None or self.reader is None:
+            return numero
+        alto, ancho = torso.shape[:2]
+        centro = torso[round(.08 * alto):round(.85 * alto), round(.08 * ancho):round(.92 * ancho)]
+        if min(centro.shape[:2]) < 16:
+            return None
+        gris = cv2.cvtColor(centro, cv2.COLOR_BGR2GRAY)
+        contraste = cv2.createCLAHE(clipLimit=2., tileGridSize=(4, 4)).apply(gris)
+        return self.leer_easyocr(contraste)
