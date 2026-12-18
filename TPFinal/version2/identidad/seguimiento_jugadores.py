@@ -88,9 +88,7 @@ class SeguimientoJugadores:
                        and frame == ultimo['frame'] + 1)
         consecutiva = continuidad and frame - ultimo['frame'] == 1
         propio = self.similitud_reid(track, deteccion)
-        # Permitir volver a evaluar candidatos tras perder continuidad; el margen
-        # frente a compañeros sigue evitando reasignaciones ambiguas.
-        if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .78):
+        if not consecutiva and (deteccion.get('ocluido') or propio is None or propio < .86):
             return False
         if consecutiva and self.continuidad_limpia_del_elegido(track, deteccion, frame):
             return True
@@ -101,7 +99,7 @@ class SeguimientoJugadores:
         rival = max((s for s in rivales if s is not None), default=-1.)
         if consecutiva:
             return propio >= .77 or rival - propio < .08
-        return propio - rival >= .04
+        return propio - rival >= .045
 
     def separar_elegido_del_fondo(self, track, detecciones, frame):
         """Recupera la caja del primer plano cuando el tracker mezcla jugadores."""
@@ -306,8 +304,7 @@ class SeguimientoJugadores:
             similitud_profunda = self.similitud_reid(reservado, {'reid': actual})
         # Media de las observaciones nuevas y mejor vista historica por region.
         similitudes = []
-        for region in ('cuerpo', 'shorts', 'cabeza', 'short_lateral', 'medias', 'zapatillas',
-                       'pose_torso', 'pose_piernas'):
+        for region in ('cuerpo', 'shorts', 'cabeza', 'short_lateral', 'medias', 'zapatillas'):
             anteriores = [m.get('partes', {}).get(region) for m in a]
             actuales = [m.get('partes', {}).get(region) for m in b]
             anteriores = [v for v in anteriores if v is not None]
@@ -321,13 +318,13 @@ class SeguimientoJugadores:
             return 1000.0
         regional = float(np.mean(similitudes)) if similitudes else 0.0
         if similitud_profunda is not None:
-            if similitud_profunda < .58 or (regional < .52 and not mismo_dorsal):
+            if similitud_profunda < .65 or (regional < .65 and not mismo_dorsal):
                 return 1000.0
             return .85 * (1 - similitud_profunda) + .15 * (1 - regional) - (.2 if mismo_dorsal else 0)
         vector = np.mean([m['vector'] for m in b], axis=0)
         vector /= max(float(np.linalg.norm(vector)), 1e-8)
         apariencia = max(float(m['vector'] @ vector) for m in a)
-        if not mismo_dorsal and (regional < .72 or apariencia < .68):
+        if not mismo_dorsal and (regional < .88 or apariencia < .80):
             return 1000.0
         return .7 * (1 - regional) + .3 * (1 - apariencia) - (.2 if mismo_dorsal else 0)
 
@@ -356,13 +353,11 @@ class SeguimientoJugadores:
         puntuados = sorted([(self.costo_reidentificacion(t, candidato, equipo), t)
                             for t in perdidos], key=lambda par: par[0])
         usa_reid = any(m.get('reid') is not None for m in candidato['historia'])
-        # Relajar frente al valor original sin permitir que un candidato parecido
-        # se apropie del ID seleccionado con una sola coincidencia marginal.
-        limite = (.16 if usa_reid else .10) if self.conservador else (.34 if usa_reid else .20)
+        limite = (.105 if usa_reid else .065) if self.conservador else (.32 if usa_reid else .15)
         if not puntuados or puntuados[0][0] >= limite:
             return None
         # No adivinar entre dos companeros con apariencia indistinguible.
-        if len(puntuados) > 1 and puntuados[1][0] - puntuados[0][0] < .04:
+        if len(puntuados) > 1 and puntuados[1][0] - puntuados[0][0] < .025:
             return None
         if self.conservador:
             costo, elegido = puntuados[0]
@@ -640,8 +635,7 @@ class SeguimientoJugadores:
         # Comparar cada region solo cuando ambos frames tienen un recorte util.
         distancias_regiones = []
         for region, peso in [('cuerpo', .45), ('shorts', .35), ('cabeza', .20),
-                             ('short_lateral', .12), ('medias', .15), ('zapatillas', .22),
-                             ('pose_torso', .30), ('pose_piernas', .30)]:
+                             ('short_lateral', .12), ('medias', .15), ('zapatillas', .22)]:
             actual = deteccion.get('partes', {}).get(region)
             anteriores = [m.get('partes', {}).get(region) for m in historia]
             anteriores = [v for v in anteriores if v is not None]
