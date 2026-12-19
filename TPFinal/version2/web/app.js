@@ -63,6 +63,7 @@ function actualizarModoAnalisis() {
     $('marca-jugador').hidden = true;
   }
   $('nombre-jugador-contenedor').hidden = estado.tipoAnalisis !== 'individual';
+  $('panel-caracteristicas-opcion').hidden = estado.tipoAnalisis !== 'individual';
   $('analizar-texto').textContent = ({
     individual: 'Seguir jugador', equipo: 'Seguir equipo', todos: 'Seguir todos',
   })[estado.tipoAnalisis];
@@ -373,6 +374,7 @@ $('formulario').addEventListener('submit', async (e) => {
       duracion: $('hasta-final').checked ? 0 : Number($('duracion').value),
       nombre: $('nombre-jugador').value,
       ocr: $('ocr').checked,
+      mostrar_caracteristicas: estado.tipoAnalisis === 'individual' && $('mostrar-caracteristicas').checked,
     };
     const respuesta = await pedir('/api/analizar', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),

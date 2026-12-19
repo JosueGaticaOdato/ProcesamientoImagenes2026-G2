@@ -40,7 +40,7 @@ class Aplicacion:
             if video.is_file() and video.suffix.lower() in VIDEOS:
                 self.entradas[uuid4().hex] = (video, video.name)
 
-    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual'):
+    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual', mostrar_caracteristicas=False):
         trabajo = self.trabajos[id_trabajo]
         carpeta = self.carpeta / id_trabajo
         salida = carpeta / 'video.mp4'
@@ -53,6 +53,8 @@ class Aplicacion:
                      '--salida', str(salida), '--verificar-dorsales' if ocr else '--sin-ocr']
             if modo_analisis == 'individual':
                 orden.extend(['--individual', '--nombre-jugador', nombre])
+                if mostrar_caracteristicas:
+                    orden.append('--mostrar-caracteristicas')
             elif modo_analisis == 'equipo':
                 orden.append('--equipo')
             if punto is not None:
@@ -273,6 +275,9 @@ class Peticion(BaseHTTPRequestHandler):
                     raise ValueError('Revisá la duración y seleccioná un jugador para ese modo.')
                 if type(datos.get('ocr')) is not bool:
                     raise ValueError('Opciones de análisis inválidas.')
+                mostrar_caracteristicas = datos.get('mostrar_caracteristicas', False)
+                if type(mostrar_caracteristicas) is not bool or (mostrar_caracteristicas and modo_analisis != 'individual'):
+                    raise ValueError('El panel de características solo está disponible para Un jugador.')
                 nombre = datos.get('nombre', '')
                 if not isinstance(nombre, str):
                     raise ValueError('Ingresá un nombre válido.')
@@ -293,7 +298,7 @@ class Peticion(BaseHTTPRequestHandler):
                     self.app.trabajos[id_trabajo] = dict(estado='procesando', progreso=0,
                                                          mensaje='Analizando el video…', modo=modo_analisis)
                     Thread(target=self.app.procesar, args=(id_trabajo, video, inicio, duracion,
-                           punto, datos['ocr'], nombre, modo_analisis), daemon=True).start()
+                           punto, datos['ocr'], nombre, modo_analisis, mostrar_caracteristicas), daemon=True).start()
                 self.responder({'id': id_trabajo}, 202)
             else:
                 self.send_error(404)

@@ -17,6 +17,8 @@ def parsear_opciones(video, segundo_inicio):
                         help='Seleccionar al jugador en el primer cuadro con coordenadas relativas entre 0 y 1')
     parser.add_argument('--avance-web', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--nombre-jugador', default='', help='Nombre opcional para el recuadro individual')
+    parser.add_argument('--mostrar-caracteristicas', action='store_true',
+                        help='Incluir las caracteristicas del jugador en el video individual')
     parser.add_argument('--uniformes-azul-blanco', action='store_true',
                         help='Usar la calibración específica del partido de prueba')
     parser.add_argument('--camara-fija', action='store_true',
@@ -58,6 +60,8 @@ def parsear_opciones(video, segundo_inicio):
         parser.error('--sin-ocr y --verificar-dorsales son opciones incompatibles')
     if opciones.camara_fija and not opciones.individual:
         parser.error('--camara-fija requiere --individual')
+    if opciones.mostrar_caracteristicas and not opciones.individual:
+        parser.error('--mostrar-caracteristicas requiere --individual')
     if opciones.excluir_franja_inferior is not None and not 0 <= opciones.excluir_franja_inferior < 50:
         parser.error('--excluir-franja-inferior debe estar entre 0 y 50 por ciento, sin incluir 50')
     if opciones.excluir_franja_inferior and not opciones.individual:
