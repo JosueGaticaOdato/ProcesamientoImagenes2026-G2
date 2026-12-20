@@ -2,6 +2,7 @@
 
 import cv2
 import numpy as np
+from equipos.verificacion_torso import perfil_torso
 
 
 def fondo_local(bgr, libre, limites):
@@ -80,6 +81,7 @@ def extraer_pose(bgr, puntos, libre, limites):
     textura = cv2.convertScaleAbs(cv2.Laplacian(v, cv2.CV_32F))
     canales = (h.astype(np.int32) * 12 // 180 * 4 + s // 64, v // 32, textura // 32)
     salida = {}
+    perfil = None
     for nombre, mascara, calidad in regiones(puntos, v.shape):
         cantidad = int(mascara.sum())
         if cantidad < 24:
@@ -89,6 +91,9 @@ def extraer_pose(bgr, puntos, libre, limites):
             continue
         centro = cv2.distanceTransform(mascara, cv2.DIST_L2, 3)
         centro = centro[activo] / max(1., float(centro.max()))
+        if nombre == 'torso' and calidad >= .6:
+            # Medir antes de suprimir el fondo para no sesgar el color de la tela.
+            perfil = perfil_torso(cuerpo[activo][centro >= .30], 'pose')
         # Mantener parte del peso central aunque la prenda tenga el color del piso.
         pesos = (.25 + .75 * centro) * (1. - fondo[activo] * (.95 - .45 * centro))
         soporte = float(pesos.sum())
@@ -99,4 +104,4 @@ def extraer_pose(bgr, puntos, libre, limites):
         # Raíz del histograma para comparar por coeficiente de Bhattacharyya.
         vector = np.sqrt(np.concatenate(bloques) / soporte).astype(np.float32)
         salida[nombre] = (vector, calidad * min(1., soporte / (.50 * cantidad)))
-    return salida
+    return salida, perfil

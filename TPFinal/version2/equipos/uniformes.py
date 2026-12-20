@@ -1,6 +1,34 @@
 """Aprende y clasifica uniformes a partir del color central de las camisetas. Usa OpenCV para convertir colores a CIELAB y NumPy para calcular medianas y distancias."""
 import cv2
 import numpy as np
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PerfilEquipo:
+    """Variación de luz del uniforme en unidades LAB de OpenCV."""
+    centro: np.ndarray
+    tolerancia_luz: float
+    peso_luz: float
+    oscuro: bool
+
+    @classmethod
+    def aprender(cls, centro, muestras):
+        # El percentil evita que un recorte de parquet determine la tolerancia.
+        dispersion = np.percentile(np.abs(muestras[:, 0] - centro[0]), 80)
+        tolerancia = float(np.clip(dispersion + 12., 22., 48.))
+        croma = np.linalg.norm(centro[1:] - 128.)
+        # En telas cromáticas los canales a,b distinguen mejor que la luz.
+        peso = float(np.clip(.78 - tolerancia / 180 - croma / 220, .36, .65))
+        return cls(centro.copy(), tolerancia, peso, bool(centro[0] < 128))
+
+    def compatible(self, lab, rival):
+        """Admite sombras o reflejos sin cruzar la frontera entre camisetas."""
+        delta = lab - self.centro
+        pesos = (self.peso_luz, 1., 1.)
+        return (abs(delta[0]) <= self.tolerancia_luz
+                and np.linalg.norm(delta[1:]) <= 18.
+                and np.linalg.norm(delta * pesos) + 12. < np.linalg.norm((lab - rival) * pesos))
 
 
 def color_central(rgb):
@@ -15,6 +43,7 @@ def color_central(rgb):
 class UniformesVideo:
     def __init__(self, centros=None):
         self.centros = None if centros is None else np.asarray(centros, dtype=np.float32)
+        self.perfiles = {}
 
     @classmethod
     def aprender(cls, colores):
@@ -25,7 +54,13 @@ class UniformesVideo:
         _, etiquetas, centros = cv2.kmeans(muestras, 2, None, criterios, 5, cv2.KMEANS_PP_CENTERS)
         if np.linalg.norm(centros[0] - centros[1]) < 30 or np.bincount(etiquetas.ravel()).min() < .16 * len(muestras):
             return cls()
-        return cls(sorted(centros, key=lambda centro: tuple(centro)))
+        orden = sorted(range(2), key=lambda i: tuple(centros[i]))
+        resultado = cls(centros[orden])
+        resultado.perfiles = {
+            equipo: PerfilEquipo.aprender(centros[i], muestras[etiquetas.ravel() == i])
+            for equipo, i in enumerate(orden)
+        }
+        return resultado
 
     def clasificar(self, rgb, shorts=None):
         color = color_central(np.asarray(rgb)) if rgb is not None else None

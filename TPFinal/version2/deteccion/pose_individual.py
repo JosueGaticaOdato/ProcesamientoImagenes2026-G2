@@ -69,7 +69,8 @@ class PoseIndividual:
         seleccion = [d for d in detecciones if d['raw_id'] == individual.ultimo_raw]
         if any(individual.coincide_local(d['raw_id'], d['box'], frame) and individual.limpia(d)
                for d in seleccion) and individual.estado == 'visible':
-            if turno_ocr or frame % 3 == 0 or any(d.get('reid_frame') == frame for d in seleccion):
+            if (turno_ocr or frame % 3 == 0 or individual.racha_limpia < 6
+                    or any(d.get('reid_frame') == frame for d in seleccion)):
                 return seleccion
             return []
         cerca = (bool(individual.movimiento) and frame - individual.ultimo_frame <= individual.limite_cruce
@@ -107,7 +108,9 @@ class PoseIndividual:
                 puntos = elegir_pose(resultado, limites)
                 if puntos is None:
                     continue
-                d['pose'] = extraer_pose(imagen, puntos, libre, limites)
+                d['pose'], perfil = extraer_pose(imagen, puntos, libre, limites)
+                if perfil is not None:
+                    d['perfil_torso'] = perfil
                 # Rectificar sólo un torso despejado. Una vista lateral estrecha
                 # usa el recorte OCR original para evitar deformar el número.
                 if 'torso' in d['pose'] and not d.get('ocluido'):

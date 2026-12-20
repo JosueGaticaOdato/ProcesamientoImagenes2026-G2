@@ -7,9 +7,10 @@ from video.movimiento_camara import centro_predicho, trasladar_caja
 
 
 class SeguimientoJugadores:
-    def __init__(self, ventana=10, memoria=90, conservador=False, verificar_elegido=False):
+    def __init__(self, ventana=10, memoria=90, conservador=False, verificar_elegido=False, *, fps=None):
         self.ventana = ventana
         self.memoria = memoria
+        self.limite_dorsal = 3 * fps if fps is not None else memoria
         self.tracks = []
         self.recuperaciones = 0
         self.propietarios_raw = {}
@@ -56,7 +57,8 @@ class SeguimientoJugadores:
                 frame - track.get('aliases', {}).get(raw_id, -1000000) <= self.memoria)
 
     def salto_a_pista_ajena(self, track, deteccion, frame):
-        if self.id_prioritario is None or track['id'] != self.id_prioritario or not track.get('espacio_valido', True):
+        """Evita que cualquier ID confirmado salte a otra pista lejana."""
+        if track['id'] is None or not track.get('espacio_valido', True):
             return False
         propietario = self.propietarios_raw.get(deteccion['raw_id'])
         if propietario is None or propietario == track['id']:
@@ -296,6 +298,18 @@ class SeguimientoJugadores:
         if dorsal_a is not None and dorsal_b is not None and dorsal_a != dorsal_b:
             return 1000.0
         mismo_dorsal = dorsal_a is not None and dorsal_a == dorsal_b
+        # La fusión de pistas debe respetar la misma reserva que la matriz
+        # de asignación, incluso si la galería visual es casi idéntica.
+        if dorsal_a is not None and not mismo_dorsal and (
+                not reservado.get('espacio_valido', True)
+                or b[-1]['frame'] - reservado['historia'][-1]['frame'] > self.limite_dorsal):
+            return 1000.
+        if dorsal_a is not None and b[-1].get('dorsal_repetido') not in (None, dorsal_a):
+            return 1000.
+        if mismo_dorsal:
+            similitud = self.similitud_reid(reservado, b[-1])
+            if similitud is not None and similitud < .40:
+                return 1000.
         if not mismo_dorsal and not self.evidencia_del_elegido(reservado, b[-1], b[-1].get('frame', -1)):
             return 1000.
         if not mismo_dorsal and self.salto_a_pista_ajena(reservado, b[-1], b[-1].get('frame', -1)):
@@ -343,6 +357,11 @@ class SeguimientoJugadores:
         numero_actual = ultima.get('dorsal') if ultima.get('dorsal_verificado',False) and not ultima.get('ocluido',False) else None
         propietario = self.propietario_dorsal(equipo, numero_actual)
         if propietario is not None:
+            similitud = self.similitud_reid(propietario, ultima)
+            if similitud is not None and similitud < .40:
+                return None
+            if ultima.get('equipo') != equipo:
+                return None
             if any(self.dorsal_confirmado(rival) == numero_actual for rival in competidores):
                 return None
             if propietario.get('asignado_frame') != frame and frame-propietario['historia'][-1]['frame'] > 2:
@@ -542,11 +561,20 @@ class SeguimientoJugadores:
 
     def costo(self, track, deteccion, frame):
         numero = deteccion.get('dorsal')
+        referencia = self.dorsal_confirmado(track)
+        if track['id'] is not None and referencia is not None:
+            if deteccion.get('equipo_fuerte') and deteccion['equipo'] not in (None, track['equipo']):
+                return 1000.
+            if deteccion.get('dorsal_repetido') not in (None, referencia):
+                return 1000.
+            if frame - track['historia'][-1]['frame'] > self.limite_dorsal and not (
+                    deteccion.get('dorsal_verificado') and numero == referencia
+                    and deteccion['equipo'] == track['equipo'] and not deteccion.get('ocluido')):
+                return 1000.
         if deteccion.get('dorsal_verificado', False) and numero is not None and not deteccion.get('ocluido',False):
             propietario = self.propietario_dorsal(deteccion['equipo'], numero)
             if track['id'] is not None and propietario is not None and propietario is not track:
                 return 1000.0
-            referencia = self.dorsal_confirmado(track)
             if referencia is not None and referencia != numero:
                 return 1000.0
             if referencia == numero and track['equipo'] is not None and track['equipo'] == deteccion['equipo']:

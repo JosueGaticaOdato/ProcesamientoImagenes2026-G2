@@ -22,6 +22,10 @@ class DetectorJugadores:
 
 
 def posible_jugador(box, frame, cancha=None, *, uniformes_azul_blanco=False):
+    return motivo_rechazo_cancha(box, frame, cancha, uniformes_azul_blanco=uniformes_azul_blanco) is None
+
+
+def motivo_rechazo_cancha(box, frame, cancha=None, *, uniformes_azul_blanco=False):
     """
     Filtra personas muy pequeñas o alejadas
     de la zona aproximada de juego.
@@ -35,25 +39,31 @@ def posible_jugador(box, frame, cancha=None, *, uniformes_azul_blanco=False):
     centro_x = (x1 + x2) / 2
 
     if altura_persona < 45:
-        return False
+        return 'altura'
 
     if centro_x < ancho * 0.02:
-        return False
+        return 'borde_imagen'
 
     if centro_x > ancho * 0.98:
-        return False
+        return 'borde_imagen'
 
     if y2 < alto * 0.35:
-        return False
+        return 'tribuna'
 
     if cancha is not None and cv2.pointPolygonTest(cancha, (centro_x, y2), True) < ancho * .006:
-        return False
+        return 'contorno'
     if cancha is not None and not pies_sobre_piso(frame, box):
         # Los arbitros pueden estar en el pasillo junto a la linea lateral.
         camiseta = recortar_camiseta(frame, box)
         uniforme = (clasificar_uniforme_azul_blanco(camiseta, devolver_confianza=True)
                     if uniformes_azul_blanco and camiseta is not None else (None, False))
         if uniforme != (2, True):
-            return False
+            return 'piso'
 
-    return True
+    return None
+
+
+def distancia_al_contorno(box, cancha):
+    """Distancia firmada del apoyo estimado. Positiva dentro de la cancha."""
+    x1, _, x2, y2 = map(float, box)
+    return cv2.pointPolygonTest(cancha, ((x1 + x2) / 2, y2), True)

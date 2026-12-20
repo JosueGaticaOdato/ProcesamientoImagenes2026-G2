@@ -124,7 +124,7 @@ python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --m
 2. El color de la camiseta y la clasificación del equipo acotan los candidatos. Se usa la mediana CIELAB de la camiseta cuando la clasificación automática no alcanza. Con EasyOCR habilitado, un dorsal confirmado y leído en el cuadro tiene prioridad si identifica a un único candidato compatible. Los votos OCR caducan al perder la pista o mezclar dos cajas.
 3. Con una caja continua, se comprueba la posición compensada por el movimiento de cámara y el solape con otras personas. Los recortes limpios y consistentes pueden aportar hasta tres vistas adicionales. Los cruces, pérdidas y reapariciones interrumpen esa actualización.
 4. Tras un cruce se comparan varias pistas con OSNet, HSV y los descriptores de camiseta, short, medias y zapatillas. Las pistas ajenas conservan su última posición limpia hasta 1,5 segundos durante una oclusión. Si un ID reaparece lejos de su posición y muy cerca del seleccionado, puede volver a competir. Durante los primeros 1,5 segundos de pérdida, un filtro de Kalman estima el centro y la velocidad y compensa el movimiento de cámara. La posición aporta el 62 % del puntaje y la apariencia el 38 %. OSNet es opcional en esta etapa. La predicción se distingue visualmente de una detección. Tras un corte, una salida probable o al vencer el plazo, se descartan los votos espaciales y se exige evidencia visual más fuerte. Si todavía falta la primera referencia limpia, sólo se puede retomar por movimiento la misma pista local sin competidores cercanos.
-   Cada pista guarda hasta siete muestras recientes. Se compara la mediana de sus puntajes y se exige ventaja sobre el segundo candidato. Se necesitan dos votos en pérdidas breves y tres si hay una transferencia en disputa o se agotó la confianza. En búsquedas largas se exigen cuatro votos, o tres si OSNet está disponible y la ventaja sobre el segundo es de al menos 0,075. Además, dos tercios de las muestras deben ser favorables, incluida la actual. Los votos pueden ser discontinuos. Con `--sin-reid` se exige mayor similitud de color y textura. `--cruces-largos` reduce el mínimo de similitud OSNet hasta los tres segundos si se conserva el historial de movimiento.
+   Cada pista guarda hasta siete muestras recientes. La decisión exige que el último voto sea favorable. Con buena coincidencia visual y espacial alcanza el 50 % de votos favorables y basta uno si se conserva el ID con confianza suficiente. Un cambio de ID requiere al menos dos votos propios, aunque herede muestras de otra pista. En una búsqueda larga, una disputa o un cambio de ID con similitud OSNet ponderada inferior a 0,62 se exigen tres votos. En estos casos y en los demás sin evidencia fuerte se requieren dos tercios de votos favorables.
 5. Si falta evidencia, se reserva el ID y se suspende el registro de posiciones. Una desaparición junto a un borde con movimiento hacia afuera puede mostrarse como **Fuera de cámara (probable)**. El MP4, la trayectoria y el mapa se generan con las decisiones de esta pasada.
 6. Si una pista nueva entra por el mismo borde en los siguientes ocho segundos y avanza hacia el interior, puede recuperar el ID con dos votos fuertes durante los primeros 0,55 segundos de la pista. Ambos requieren OSNet, similitud visual y ventaja suficiente frente a otros candidatos. Un corte descarta la referencia del borde. En `metricas.csv`, `votos_borde` y `entrada_hacia_dentro` explican esta decisión y `fuente_individual` indica `reentrada` cuando se confirma.
 
@@ -147,6 +147,26 @@ En `metricas.csv` se guardan `confianza_identidad`, `nivel_confianza`, `contradi
 
 ### Cruces y dorsales en el modo individual
 
+#### Recuperación cuando el jugador gira
+
+El módulo `identidad/vistas_recientes.py` conserva hasta seis vistas del mismo ID local con OSNet calculado en cuadros distintos. Las muestras se separan al menos 0,12 s y caducan a los 2,7 s. Si cambia el ID o hay un hueco superior a 0,65 s entre muestras, empieza otra secuencia provisional. Tras al menos 0,85 s de seguimiento limpio, se guarda una copia para usar en el próximo cruce. Durante la estabilización se exige que una tercera vista respalde dos anteriores. La referencia del clic, la galería permanente y el dorsal se mantienen separados de esta memoria.
+
+Si falla la comparación habitual durante la recuperación espacial, se buscan dos vistas anteriores compatibles entre sí. El candidato debe superar los controles de equipo, movimiento, dorsal, árbitro y compañeros. La coincidencia media con las dos vistas requiere una similitud OSNet de al menos 0,84 y evidencia de otras regiones del cuerpo. La pista necesita tres votos propios mientras algún voto por giro permanezca en la ventana. No se usa este mecanismo tras un corte, una salida probable, una pérdida prolongada o sin OSNet fresco.
+
+En `metricas.csv`, `comparaciones_giro` registra cada comparación como `ID=apariencia_base/OSNet_base/apariencia_reciente/OSNet_reciente`. Los dos primeros valores combinan el clic y la galería permanente. `respaldo_giro` indica que todavía cuenta un voto apoyado por la memoria temporal. Los umbrales son heurísticos y requieren validación al cambiar de partido.
+
+#### Verificación de uniforme
+
+Tras verificar un dorsal, una lectura aislada distinta puede conservar la continuidad durante 0,20 s si el ID, el equipo y la posición siguen siendo compatibles, la caja está limpia y su IoU es de al menos 0,70. La columna `ocr_aislado` guarda esa lectura. El permiso se consume una vez, no permite recuperar pistas ni actualizar la galería y no se aplica si el número distinto ya se repitió.
+
+Si la galería permanece congelada después de un giro, cuatro lecturas espaciadas del mismo número sobre una pista limpia y estable permiten guardar un `dorsal_reserva`. Esta señal requiere respaldo visual y de OSNet, y sólo se consulta tras una pérdida superior a 1,5 s. La recuperación exige tres lecturas nuevas en un segundo, una única pista compatible y un consenso verificado del lector. Un corte elimina el respaldo. Ni el clic ni el equipo se sustituyen con estas lecturas.
+
+El módulo `equipos/verificacion_torso.py` guarda una referencia fija de la primera camiseta limpia. Compara el histograma HSV, la mediana CIELAB y la proporción de píxeles claros y oscuros. También contrasta el color con ambos centros de equipo cuando están disponibles. Usa el interior del torso delimitado por hombros y caderas, excluyendo píxeles compartidos con otras cajas. Sin pose fiable usa el centro de la camiseta sólo en cajas limpias.
+
+Una contradicción fuerte excluye al rival aunque conserve el ID local, suspende la caja estimada y retira la protección de esa pista. El bloqueo termina al volver a observar un torso limpio compatible, al aceptar otra pista, al cambiar de plano o tras medio segundo sin nueva contradicción. Si una pista cercana antes clasificada como rival muestra ahora el uniforme del elegido, puede competir de nuevo por la identidad. Sigue necesitando evidencia de movimiento y apariencia y se mantienen los controles de dorsal.
+
+En `metricas.csv` se registran `torso_original` (compatible, dudoso o rival), `fuente_torso` (pose o central), `descartados_por_torso` y `pistas_liberadas`. Los números en esas listas son IDs locales de BoT-SORT, no dorsales.
+
 Mientras BoT-SORT conserve el ID, una oclusión parcial permite seguir la caja si su desplazamiento concuerda con Kalman y se distingue de las cajas vecinas. La galería y el recorrido quedan en pausa durante el solape. Si faltan regiones comparables, se exige mayor coincidencia geométrica. Al despejarse, la pista puede continuar sin reunir votos de recuperación. Tras una interrupción de hasta 0,30 segundos también se permite recuperar directamente el mismo ID con una caja limpia, apariencia compatible y ventaja espacial. Esta vía se desactiva ante cortes y salidas probables.
 
 En `metricas.csv`, `fuente_individual` distingue `continuidad_parcial` y `continuidad_tras_cruce`. La predicción de Kalman se muestra hasta 0,5 segundos con un recuadro amarillo discontinuo y la etiqueta «Posición estimada». Se omite ante cortes, salidas probables, pérdida de confianza o un centro fuera de imagen. No se exporta como observación ni aporta distancia, velocidad, zonas o calor.
@@ -155,7 +175,11 @@ Durante los primeros 1,5 segundos, los cambios de ID se filtran según el despla
 
 Si la pista original sigue cerca de la predicción y mantiene una escala compatible, se conserva su posición aunque el recorte esté contaminado. Durante los primeros 0,6 segundos se espera a que se despeje. Después se pueden reunir votos de otras pistas, pero se mantiene la reserva mientras la original siga protegida y falte una comparación limpia dentro de la ventana espacial.
 
-Al comparar las pistas limpias, cambiar de ID en un cruce cuesta 0,10 puntos frente a la pista original y exige tres votos favorables y una ventaja de 0,075 si hay un segundo candidato. El límite de 0,5 segundos sólo afecta al dibujo de la predicción. La recuperación espacial conserva su ventana de 1,5 segundos. Para cambiar de ID cercano se exige una detección de al menos 0,40, similitud OSNet de 0,62 y apariencia de 0,64. Si la pista previa todavía está protegida, se exigen 0,82 y 0,70 respectivamente. Las búsquedas largas usan 0,84 de OSNet o 0,82 en la ventana extendida. El CSV registra votos_requeridos cuando se evalúa el consenso. Sin referencia OSNet se exigen 0,76 de apariencia y dos regiones comparables. Un dorsal confirmado único y leído en el cuadro conserva prioridad entre los candidatos espacialmente compatibles. La columna `rechazos_transferencia` de `metricas.csv` indica el ID local descartado y la causa.
+En un cruce disputado, cambiar de ID resta 0,10 puntos y exige una ventaja de 0,075 si hay un segundo candidato. Una similitud OSNet baja aumenta la exigencia de apariencia. Sin OSNet se requieren 0,76 de apariencia y dos regiones comparables para transferir la identidad en un cruce. En búsquedas largas sin corte ni salida probable el mínimo OSNet ponderado puede bajar gradualmente de 0,84 a 0,80. Sólo baja hasta 0,78 si también coincide un dorsal repetido con la referencia del elegido.
+
+Cuando dos compañeros aparecen en cajas separadas y fiables durante dos cuadros distintos, `identidad/coexistencia.py` recuerda que son personas diferentes. El compañero queda excluido incluso si el OCR le asigna el dorsal buscado. El registro vence a los tres segundos, ante una ausencia de más de 0,4 segundos, un salto de posición, un nuevo clic o un corte. Durante la estabilización se suspende el aprendizaje.
+
+En `metricas.csv`, buscá `coexistencia` en `rechazos_transferencia`. Para revisar un cambio de ID, compará `votos_candidato`, `votos_id_actual`, `votos_requeridos`, `proporcion_minima` y `osnet_ponderado`. Desde `version2`, ejecutá `python -m unittest discover -s tests` para verificar las reglas sin cargar modelos.
 
 EasyOCR prioriza la pista original y el candidato que compite con ella. Si falla la lectura normal, se vuelve a intentar con el centro del torso y contraste local (CLAHE). Una primera lectura limpia se conserva como referencia provisional. Si otra pista repite un dorsal diferente en dos cuadros espaciados, se descarta mientras esa evidencia siga vigente. Para confirmar el dorsal se mantienen las tres lecturas coincidentes. Desde la web se puede desmarcar **Usar el dorsal cuando sea legible**. En consola se desactiva con `--sin-ocr`.
 
@@ -188,6 +212,57 @@ python version2/main.py --video videorecortado2.mp4 --inicio 23 --individual --s
   interrumpen cuando la identidad, la posición o la geometría quedan en duda.
 
 La proyección estima el apoyo a partir del centro inferior de la caja de detección.
+
+## Perfiles de equipo en el modo individual
+
+En el aprendizaje automático, cada grupo de camisetas conserva su centro
+CIELAB y su propia dispersión de luminosidad. El orden de los centros y de
+los perfiles coincide. Si las muestras no permiten separar dos equipos,
+se mantienen los criterios generales. El modo manual azul/blanco tampoco
+necesita perfiles aprendidos.
+
+El verificador contrasta la camiseta con el grupo del jugador y la referencia
+del clic. Puede tolerar un cuadro contradictorio si mantiene la misma pista,
+la posición predicha y una caja limpia, sin evidencia de otro equipo o dorsal.
+Ese cuadro no alimenta la galería. Para camisetas oscuras, el segundo intento
+de OCR invierte el contraste cuando el recorte también es oscuro.
+
+La recuperación compara al elegido con compañeros vistos simultáneamente.
+Con dos o más compañeros y muestras suficientes, la similitud de OSNet
+puede elevar el mínimo de recuperación lejana y las medias y el calzado
+pueden ganar peso si ayudan a diferenciarlos. Los perfiles se calculan
+de nuevo en cada procesamiento. En `metricas.csv`, `torso_aislado` indica
+que se permitió evaluar la continuidad pese a una contradicción.
+`minimo_osnet_equipo` y `peso_inferior_extra` registran los ajustes al
+evaluar una recuperación. Una celda vacía indica que no se calculó el ajuste.
+
+Para el equipo blanco, el modo individual usa la mejor vista disponible y
+los pesos de recuperación de la revisión `51088dd`. Cerca de la última
+posición combina 62 % de posición y 38 % de evidencia visual. Sin una
+trayectoria cercana, combina 77 % de OSNet y 23 % de apariencia, con un
+mínimo de OSNet de 0,84 (0,82 durante la ventana de cruces largos).
+Con uniformes automáticos, se activa cuando el centro LAB del equipo es
+claro y neutro. Con el modo azul/blanco, se activa para el equipo blanco.
+Tras una ausencia larga, cualquier jugador con dorsal aprendido puede
+recuperarse sin volver a leerlo. La pista candidata necesita continuidad
+de sus cajas limpias, tres votos propios de apariencia y ventaja sobre
+los demás candidatos. Ese regreso queda registrado como
+`apariencia_sin_dorsal`. Si vuelve por el borde de salida, avanza hacia
+el interior y aporta dos vistas con alta similitud, puede confirmarse
+por la vía de reentrada. Un dorsal incompatible sigue descartando al candidato.
+
+### Recuperación cerca del borde de la cancha
+
+Cuando ya hay un jugador elegido, se consideran detecciones limpias de
+su equipo hasta un 2,5 % del ancho del video a cada lado del contorno
+estimado. La franja puede admitir cajas que el filtro de piso o contorno
+dejaría afuera. La identidad se confirma después con las reglas habituales
+de movimiento, apariencia y dorsal.
+
+En `metricas.csv`, `rechazos_cancha` indica qué filtro excluyó cada caja
+y `candidatos_franja_cancha` registra las cajas admitidas por la franja,
+con su distancia al contorno en píxeles. Una distancia negativa indica que
+el apoyo estimado está fuera del contorno.
 
 ## Archivos versionados
 

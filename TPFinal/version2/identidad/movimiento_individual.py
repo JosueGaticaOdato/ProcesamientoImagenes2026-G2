@@ -3,6 +3,27 @@
 import numpy as np
 
 
+def rumbo_reciente(observaciones, fps):
+    """Devuelve un rumbo unitario si dos pasos recientes y limpios concuerdan."""
+    if len(observaciones) < 3:
+        return None
+    (f0, a), (f1, b), (f2, c) = list(observaciones)[-3:]
+    max_hueco = max(1, round(.14 * fps))
+    if not (0 < f1 - f0 <= max_hueco and 0 < f2 - f1 <= max_hueco):
+        return None
+    altura = max(1., float(c[3] - c[1]))
+    paso_1 = ((b[:2] + b[2:]) - (a[:2] + a[2:])) * .5
+    paso_2 = ((c[:2] + c[2:]) - (b[:2] + b[2:])) * .5
+    norma_1, norma_2 = np.linalg.norm(paso_1), np.linalg.norm(paso_2)
+    if min(norma_1, norma_2) < .008 * altura or paso_1 @ paso_2 < .25 * norma_1 * norma_2:
+        return None
+    avance = paso_1 + paso_2
+    norma = np.linalg.norm(avance)
+    if norma < max(.035, .45 * (f2 - f0) / fps) * altura:
+        return None
+    return avance / norma
+
+
 class KalmanJugador:
     """Estado [x, y, vx, vy]. Sólo las cajas aceptadas corrigen la predicción."""
 
@@ -57,7 +78,7 @@ class KalmanJugador:
         centro = (caja[:2] + caja[2:]) / 2
         return float(np.linalg.norm(centro - self.estado[:2])) / max(1., self.altura)
 
-    def evaluar_salto(self, ultima, caja, segundos, origen_m=None, destino_m=None):
+    def evaluar_salto(self, ultima, caja, segundos, origen_m=None, destino_m=None, *, giro=False):
         """Filtra cambios de ID en el encuadre actual. Devuelve el motivo de rechazo."""
         if origen_m is not None and destino_m is not None:
             # Margen por la estimación de pies y por el error de calibración.
@@ -75,6 +96,10 @@ class KalmanJugador:
         # se tolera más error a lo largo de la carrera que transversalmente.
         radio = .15 + 1.05 * segundos
         error = (centro - self.estado[:2]) / altura
+        # Tras una pantalla puede frenar o girar. Conservar ambos límites
+        # físicos anteriores y admitir también un entorno circular acotado.
+        if giro and np.linalg.norm(error) <= radio + min(.40, .60 * segundos):
+            return None
         rumbo = (self.estado[:2] - origen) / altura
         recorrido = np.linalg.norm(rumbo)
         if recorrido < .08:

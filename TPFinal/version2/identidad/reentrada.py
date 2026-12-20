@@ -1,5 +1,7 @@
 """Evidencia adicional para una pista nueva que entra por el borde de salida."""
 
+from collections import deque
+
 
 def distancias(caja, dimensiones):
     """Distancia de cada extremo de la caja a los límites de la imagen."""
@@ -14,13 +16,17 @@ class Reentrada:
         self.borde = None
         self.vistos = {}
         self.entradas = {}
+        self.pasos = deque(maxlen=3)
 
     def registrar_salida(self, caja, dimensiones, dx, dy):
-        """Elige el borde hacia el cual se estaba desplazando el jugador."""
+        """Exige al menos dos avances hacia el mismo borde en tres pasos observados."""
         margen = max(4, .02 * min(dimensiones))
         velocidades = (-dx, dx, -dy, dy)
+        self.pasos.append(velocidades)
         bordes = [i for i, distancia in enumerate(distancias(caja, dimensiones))
-                  if distancia <= margen and velocidades[i] > 1]
+                  if distancia <= margen and velocidades[i] >= 0
+                  and sum(p[i] > 1 for p in self.pasos) >= 2
+                  and sum(p[i] for p in self.pasos) > 3]
         self.borde = max(bordes, key=velocidades.__getitem__, default=None)
 
     def actualizar(self, detecciones, frame, dimensiones, ultimo_frame):

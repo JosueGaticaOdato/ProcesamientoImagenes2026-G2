@@ -9,6 +9,7 @@ from time import perf_counter
 from functools import partial
 from pathlib import Path
 from deteccion.jugadores import DetectorJugadores, posible_jugador as filtrar_jugador
+from deteccion.jugadores import distancia_al_contorno, motivo_rechazo_cancha
 from identidad.seguimiento_jugadores import SeguimientoJugadores
 from identidad.seguimiento_individual import ESTADOS, SOLAPE_LIMPIO, SeguimientoIndividual
 from cancha.deteccion_piso import obtener_contorno_cancha, pies_sobre_piso
@@ -19,6 +20,7 @@ from equipos.aprendizaje_video import aprender_uniformes_video
 from equipos.clasificacion_siglip import obtener_caracteristicas, obtener_histograma_hsv
 from equipos.uniformes_partido import clasificar_uniforme_azul_blanco
 from equipos.uniformes import color_central
+from equipos.verificacion_torso import perfil_central, uniforme_arbitral
 from interfaz.presentacion_equipos import dibujar_jugador as rotular_jugador
 from video.movimiento_camara import MovimientoCamara
 from video.opciones import parsear_opciones
@@ -202,8 +204,13 @@ def procesar_video():
 
     # El tracker grupal presenta las opciones del clic inicial. Después,
     # la identidad elegida se decide directamente sobre las detecciones.
-    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)))
-    individual = SeguimientoIndividual(fps, USAR_REID, CRUCES_LARGOS) if MODO_INDIVIDUAL else None
+    seguimiento = SeguimientoJugadores(ventana=10, memoria=max(10, int(fps * 3)), fps=fps)
+    individual = None
+    if MODO_INDIVIDUAL:
+        centros = uniformes.centros if uniformes is not None else None
+        individual = SeguimientoIndividual(fps, USAR_REID, CRUCES_LARGOS, centros=centros,
+                                          perfiles=uniformes.perfiles if uniformes is not None else None,
+                                          uniformes_azul_blanco=UNIFORMES_AZUL_BLANCO)
     pose = PoseIndividual(DEVICE) if MODO_INDIVIDUAL and USAR_POSE else None
     vista_individual = None
     if MODO_SELECCION:
@@ -220,7 +227,7 @@ def procesar_video():
         except (RuntimeError, OSError, ValueError):
             cap.release()
             raise
-    movimiento_camara = MovimientoCamara(detectar_cortes=MODO_SELECCION)
+    movimiento_camara = MovimientoCamara(detectar_cortes=True)
     lector_dorsal = LectorDorsal(gpu=DEVICE == 'cuda', activo=USAR_OCR_DORSALES,
                                usar_parseq=MODO_SELECCION)
     # Distribuir el mismo presupuesto en el tiempo para confirmar antes al elegido.
@@ -279,12 +286,11 @@ def procesar_video():
             plano_cercano = bool(np.any((areas > ancho * alto * .18) & (alturas > alto * .65)))
         cambio_plano = plano_cercano != plano_cercano_anterior
         if cambio_plano:
-            movimiento_camara = MovimientoCamara(detectar_cortes=MODO_SELECCION)
+            movimiento_camara = MovimientoCamara(detectar_cortes=True)
         matriz_camara = movimiento_camara.actualizar(frame)
         corte_camara = movimiento_camara.corte
-        if cambio_plano or (individual is not None and corte_camara):
-            seguimiento.cambio_de_plano()
         if cambio_plano or corte_camara:
+            seguimiento.cambio_de_plano()
             cancha_estable = None
             if vista_individual:
                 vista_individual.proyeccion.invalidar()
@@ -313,13 +319,13 @@ def procesar_video():
                 thickness=3,
                 lineType=cv2.LINE_AA
             )
+        if cambio_plano or corte_camara:
+            cache_reid.clear()
+            cache_apariencia.clear()
+            for raw in pistas_limpias:
+                control_dorsales.descartar(raw)
+            pistas_limpias.clear()
         if individual is not None:
-            if cambio_plano or corte_camara:
-                cache_reid.clear()
-                cache_apariencia.clear()
-                for raw in pistas_limpias:
-                    control_dorsales.descartar(raw)
-                pistas_limpias.clear()
             individual.preparar_cuadro(None if CAMARA_FIJA else matriz_camara, cambio_plano or corte_camara)
         activo_individual = individual is not None and individual.id is not None
         if not plano_cercano and not activo_individual:
@@ -338,7 +344,9 @@ def procesar_video():
         recuadros_pendientes = []
         duplicados_descartados = 0
         ids_ocr = set()
-        if individual is not None and (plano_cercano or boxes is None):
+        rechazos_cancha = []
+        franja_cancha = {}
+        if plano_cercano or boxes is None or len(boxes) == 0:
             for raw in pistas_limpias:
                 cache_reid.pop(raw, None)
                 cache_apariencia.pop(raw, None)
@@ -380,8 +388,22 @@ def procesar_video():
             )):
                 conocido = (individual.coincide_local(raw_id, box, contador) if activo_individual
                             else seguimiento.conocido(raw_id, box, contador))
-                if not conocido and not posible_jugador(box, frame, cancha):
-                    continue
+                if not conocido:
+                    motivo = motivo_rechazo_cancha(box, frame, cancha,
+                                                  uniformes_azul_blanco=UNIFORMES_AZUL_BLANCO)
+                    if motivo is not None:
+                        # La franja no amplía la cancha para detecciones grupales.
+                        if activo_individual and cancha is not None and motivo in ('contorno', 'piso'):
+                            distancia = distancia_al_contorno(box, cancha)
+                            if raw_id >= 0 and confianza >= .25 and abs(distancia) <= .025 * ancho:
+                                franja_cancha[raw_id] = (motivo, distancia)
+                            else:
+                                rechazos_cancha.append(f'{raw_id}={motivo}({distancia:+.0f}px)')
+                                continue
+                        else:
+                            if MODO_INDIVIDUAL:
+                                rechazos_cancha.append(f'{raw_id}={motivo}')
+                            continue
                 camiseta = recortar_camiseta(frame, box)
                 if camiseta is None:
                     recuadros_pendientes.append((box, float(confianza)))
@@ -393,13 +415,14 @@ def procesar_video():
                 pendientes.append((box, raw_id, float(confianza), camiseta, histograma, regiones,
                                    solape > .20, solape, contencion))
 
-            if individual is not None:
-                limpios = {r[1] for r in pendientes if r[1] >= 0 and r[7] <= SOLAPE_LIMPIO and r[8] <= .30}
-                for raw in pistas_limpias ^ limpios:
-                    cache_reid.pop(raw, None)
-                    cache_apariencia.pop(raw, None)
-                    control_dorsales.descartar(raw)
-                pistas_limpias = limpios
+            # Un ID local puede cambiar de dueño al salir de un cruce.
+            # Invalidar sus descriptores y lecturas en todos los modos.
+            limpios = {r[1] for r in pendientes if r[1] >= 0 and r[7] <= SOLAPE_LIMPIO and r[8] <= .30}
+            for raw in pistas_limpias ^ limpios:
+                cache_reid.pop(raw, None)
+                cache_apariencia.pop(raw, None)
+                control_dorsales.descartar(raw)
+            pistas_limpias = limpios
             refrescar_individual = activo_individual and individual.buscar_reid(pendientes, contador)
             intervalo_reid = max(3, round(.17 * fps)) if activo_individual else INTERVALO_REID
             if activo_individual and individual.confianza.contradicciones:
@@ -411,7 +434,7 @@ def procesar_video():
                             cache_reid.pop(p[1], None)
                 refrescar_reid = [
                     p for p in pendientes if not p[6] and 'cuerpo' in p[5]
-                    and (individual is None or p[1] in pistas_limpias)
+                    and p[1] in pistas_limpias
                     and (not activo_individual or refrescar_individual or p[1] == individual.ultimo_raw)
                     and (p[1] not in cache_reid or contador - cache_reid[p[1]][0] >= intervalo_reid
                          or (refrescar_individual and p[2] >= .25))]
@@ -422,7 +445,7 @@ def procesar_video():
                         cache_reid[registro[1]] = (contador, embedding)
 
             # Redes costosas solo para IDs nuevos o cada 15 frames.
-            refrescar = [p for p in pendientes if USAR_SIGLIP and (p[1] < 0 or p[1] not in cache_apariencia
+            refrescar = [p for p in pendientes if USAR_SIGLIP and (p[1] not in pistas_limpias or p[1] not in cache_apariencia
                          or contador - cache_apariencia[p[1]][0] >= INTERVALO_SIGLIP)]
             for inicio in range(0, len(refrescar), 8):
                 lote_nuevo = refrescar[inicio:inicio + 8]
@@ -474,10 +497,19 @@ def procesar_video():
                         'sim_siglip': sim_siglip or 0.0,
                         'sim_hsv': sim_hsv or 0.0,
                     }
+                    if individual is not None and individual.limpia(deteccion):
+                        deteccion['perfil_torso'] = perfil_central(np.asarray(camiseta))
+                        deteccion['arbitro'] = uniforme_arbitral(regiones.get('cuerpo'))
+                    if raw_id in franja_cancha:
+                        motivo, distancia = franja_cancha[raw_id]
+                        if (individual.equipo not in (0, 1) or equipo != individual.equipo
+                                or not individual.limpia(deteccion) or deteccion.get('arbitro')):
+                            rechazos_cancha.append(f'{raw_id}=franja_sin_respaldo({motivo},{distancia:+.0f}px)')
+                            continue
                     detecciones.append(deteccion)
                     if (hacer_ocr and raw_id >= 0 and raw_id not in recortes_ocr
                             and not ocluido and 'dorsal' in regiones
-                            and (individual is None or raw_id in pistas_limpias)
+                            and raw_id in pistas_limpias
                             and (individual.equipo_compatible(deteccion) if activo_individual
                                  else equipo in (0, 1) and equipo_fuerte)):
                         candidatos_ocr.append(deteccion)
@@ -497,23 +529,25 @@ def procesar_video():
             presupuesto_ocr = 2 if activo_individual and contador > individual.ultimo_frame + 1 else tope_ocr
             for candidato in control_dorsales.elegir(candidatos_ocr, contador, presupuesto_ocr, enfoque):
                 raw = candidato['raw_id']
-                leer = lector_dorsal.leer_individual if activo_individual else lector_dorsal.leer
-                lectura = leer(recortes_ocr[raw])
+                if activo_individual:
+                    perfil = individual.torso.perfiles.get(individual.equipo)
+                    lectura = lector_dorsal.leer_individual(recortes_ocr[raw], perfil)
+                else:
+                    lectura = lector_dorsal.leer(recortes_ocr[raw])
                 if lectura is None and 'torso_pose' in candidato and candidato['torso_pose'] is not recortes_ocr[raw]:
                     lectura = lector_dorsal.leer(candidato['torso_pose'])
                 candidato['dorsal_lectura'] = lectura
                 control_dorsales.registrar(raw, lectura, contador)
                 ids_ocr.add(raw)
             for deteccion in detecciones:
-                if deteccion['ocluido'] or (individual is not None and deteccion['raw_id'] not in pistas_limpias):
+                if deteccion['ocluido'] or deteccion['raw_id'] not in pistas_limpias:
                     continue
                 dorsal = control_dorsales.confirmado(deteccion['raw_id'], contador,
                                                      reciente=control_dorsales.separacion)
                 deteccion['dorsal'] = dorsal
                 deteccion['dorsal_verificado'] = dorsal is not None
-                if activo_individual:
-                    deteccion['dorsal_repetido'] = control_dorsales.consenso(
-                        deteccion['raw_id'], contador, 2, reciente=max(3, round(.5 * fps)))
+                deteccion['dorsal_repetido'] = control_dorsales.consenso(
+                    deteccion['raw_id'], contador, 2, reciente=max(3, round(.5 * fps)))
 
         inicio_asociacion = perf_counter()
         if MODO_INDIVIDUAL:
@@ -558,6 +592,10 @@ def procesar_video():
             'cambio_de_plano': bool(cambio_plano or movimiento_camara.corte),
             'primer_plano': plano_cercano, 'predicciones': len(predicciones),
             'duplicados_descartados': duplicados_descartados,
+            'rechazos_cancha': ','.join(rechazos_cancha),
+            'candidatos_franja_cancha': ','.join(
+                f"{d['raw_id']}={franja_cancha[d['raw_id']][1]:+.0f}px"
+                for d in detecciones if d['raw_id'] in franja_cancha),
             'intentos_ocr': len(ids_ocr),
             'lecturas_ocr': sum(d['dorsal_lectura'] is not None for d in detecciones),
             'ids_con_dorsal': (int(individual.dorsal is not None) if activo_individual else
@@ -705,10 +743,25 @@ def procesar_video():
                                   original_protegida=evidencia.get('protegida'),
                                   segundo_candidato=evidencia.get('segundo'),
                                   descartados_por_dorsal=','.join(evidencia.get('descartados', [])),
+                                  torso_original=evidencia.get('torso_original'),
+                                  torso_aislado=bool(evidencia.get('torso_aislado')),
+                                  minimo_osnet_equipo=evidencia.get('minimo_equipo'),
+                                  peso_inferior_extra=evidencia.get('peso_inferior'),
+                                  fuente_torso=evidencia.get('fuente_torso'),
+                                  descartados_por_torso=','.join(evidencia.get('rivales', [])),
+                                  pistas_liberadas=','.join(evidencia.get('liberadas', [])),
                                   rechazos_transferencia=','.join(evidencia.get('rechazos', [])),
                                   dorsal_inicial=individual.dorsal_inicial,
+                                  dorsal_reserva=individual.dorsal_reserva,
+                                  ocr_aislado=evidencia.get('ocr_aislado'),
                                   votos_candidato=lider.votos if lider else evidencia.get('votos'),
                                   votos_requeridos=evidencia.get('requeridos'),
+                                  votos_id_actual=evidencia.get('votos_propios'),
+                                  osnet_ponderado=evidencia.get('reid_ponderado'),
+                                  comparaciones_giro=','.join(evidencia.get('comparaciones_giro', [])),
+                                  respaldo_giro=evidencia.get('respaldo_giro', False),
+                                  evaluaciones_candidato=evidencia.get('evaluaciones'),
+                                  proporcion_minima=evidencia.get('proporcion'),
                                   distancia_kalman=evidencia.get('distancia'),
                                   similitud_visual=evidencia.get('apariencia'),
                                   similitud_osnet=evidencia.get('osnet'),
