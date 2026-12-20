@@ -70,6 +70,50 @@ def resaltar_jugador(frame, jugador, nombre=None, *, estado='Buscando al jugador
     return imagen
 
 
+def agregar_panel_caracteristicas(imagen, individual, nombre, estado, jugador_visible):
+    """Incluye en el cuadro las referencias usadas para identificar al jugador."""
+    alto, ancho = imagen.shape[:2]
+    margen = max(8, round(ancho * .015))
+    escala = max(.38, min(.58, ancho / 1500))
+    grosor = 1
+    filas = [
+        'JUGADOR SELECCIONADO',
+        f'Nombre: {(nombre or "Sin especificar")[:28]}',
+        f'ID logico: {individual.id if individual.id is not None else "--"}',
+        f'Pista actual: {individual.ultimo_raw if jugador_visible else "sin deteccion"}',
+        f'Equipo: {("A" if individual.equipo == 0 else "B" if individual.equipo == 1 else "sin confirmar")}',
+        f'Dorsal: {individual.dorsal or individual.dorsal_inicial or "no legible"}',
+        ('Dorsal confirmado' if individual.dorsal is not None else 'Dorsal sin confirmar'),
+        ('Referencia de camiseta CIELAB: ' + ', '.join(f'{float(v):.0f}' for v in individual.color_uniforme)
+         if individual.color_uniforme is not None else 'Referencia de camiseta: pendiente'),
+        f'Referencia visual: {"guardada" if individual.ancla is not None else "pendiente"}',
+        f'Confianza: {individual.confianza.valor}/100 | {estado}',
+    ]
+    medidas = [cv2.getTextSize(texto, cv2.FONT_HERSHEY_SIMPLEX, escala, grosor)[0] for texto in filas]
+    ancho_panel = min(ancho - 2 * margen, max(270, max(w for w, _ in medidas) + 2 * margen))
+    alto_linea = max(18, round(30 * escala / .58))
+    alto_panel = min(alto - 2 * margen, len(filas) * alto_linea + margen)
+    if ancho_panel <= 0 or alto_panel <= 0:
+        return imagen
+
+    x1 = ancho - margen - ancho_panel
+    y1 = margen
+    x2, y2 = ancho - margen, y1 + alto_panel
+    zona = imagen[y1:y2, x1:x2]
+    fondo = zona.copy()
+    cv2.rectangle(fondo, (0, 0), (ancho_panel - 1, alto_panel - 1), (18, 24, 29), -1)
+    cv2.addWeighted(fondo, .84, zona, .16, 0, zona)
+    cv2.rectangle(imagen, (x1, y1), (x2 - 1, y2 - 1), (125, 190, 75), 1, cv2.LINE_AA)
+
+    y = y1 + margen
+    for indice, texto in enumerate(filas):
+        color = (170, 245, 105) if indice == 0 else (245, 245, 245)
+        cv2.putText(imagen, texto, (x1 + margen, y + alto_linea - 5),
+                    cv2.FONT_HERSHEY_SIMPLEX, escala, color, grosor, cv2.LINE_AA)
+        y += alto_linea
+    return imagen
+
+
 def agregar_mapa(imagen, lienzo):
     alto, ancho = imagen.shape[:2]
     ancho_mapa = min(round(ancho * .25), 480)

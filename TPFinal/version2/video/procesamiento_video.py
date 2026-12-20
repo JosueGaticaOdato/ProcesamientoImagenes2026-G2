@@ -28,7 +28,7 @@ from video.exportacion import guardar_diagnostico
 from identidad.reidentificacion_osnet import Reidentificador, RUTA_PESOS
 from deteccion.consenso_dorsales import ControlDorsales
 from interfaz.vista_individual import VistaIndividual
-from interfaz.presentacion_individual import agregar_mapa, resaltar_jugador
+from interfaz.presentacion_individual import agregar_mapa, agregar_panel_caracteristicas, resaltar_jugador
 from cancha.referencias import cargar_referencias
 from identidad.reconciliacion_pistas import fila_pista
 
@@ -50,6 +50,7 @@ CALIBRACION_INDIVIDUAL = None
 SELECCION_INDIVIDUAL = None
 NOMBRE_JUGADOR = ''
 AVANCE_WEB = False
+MOSTRAR_CARACTERISTICAS = False
 FILTRAR_PISO_CANCHA = True
 # Calibrado sobre los uniformes del video_recortado: A azul, B blanco.
 UNIFORMES_AZUL_BLANCO = False
@@ -99,6 +100,7 @@ if __name__ == '__main__':
     SELECCION_INDIVIDUAL = opciones.seleccion
     NOMBRE_JUGADOR = ' '.join(opciones.nombre_jugador.split())[:40]
     AVANCE_WEB = opciones.avance_web
+    MOSTRAR_CARACTERISTICAS = opciones.mostrar_caracteristicas
     UNIFORMES_AZUL_BLANCO = opciones.uniformes_azul_blanco
     CAMARA_FIJA = opciones.camara_fija
     if opciones.excluir_franja_inferior is not None:
@@ -779,6 +781,9 @@ def procesar_video():
                                       estimacion=estimacion)
             if vista_individual.id is not None:
                 agregar_mapa(imagen, vista_individual.recorrido.lienzo)
+            if MOSTRAR_CARACTERISTICAS:
+                agregar_panel_caracteristicas(imagen, individual, NOMBRE_JUGADOR,
+                                              estado_vista, jugador is not None)
         if writer is not None:
             if contador % max(1, int(fps * 3)) == 0:
                 cv2.imwrite(str(carpeta_diagnostico / f'frame_{contador:06d}.jpg'), imagen)
@@ -798,6 +803,24 @@ def procesar_video():
                     avance = dict(frame=contador, total=total_objetivo,
                                   segundo=frame_inicio / fps + contador / fps, estado=estado,
                                   jpeg=base64.b64encode(jpeg).decode('ascii'))
+                    if individual is not None and MOSTRAR_CARACTERISTICAS:
+                        dorsal = individual.dorsal or individual.dorsal_inicial
+                        color_lab = (np.round(individual.color_uniforme, 1).astype(float).tolist()
+                                     if individual.color_uniforme is not None else None)
+                        avance['jugador'] = {
+                            'nombre': NOMBRE_JUGADOR,
+                            'id_logico': int(individual.id) if individual.id is not None else None,
+                            'id_tracker': int(individual.ultimo_raw) if jugador is not None
+                                          and individual.ultimo_raw is not None else None,
+                            'equipo': ('A' if individual.equipo == 0 else
+                                       'B' if individual.equipo == 1 else None),
+                            'dorsal': str(dorsal) if dorsal is not None else None,
+                            'dorsal_confirmado': individual.dorsal is not None,
+                            'color_lab': color_lab,
+                            'referencia_apariencia': individual.ancla is not None,
+                            'confianza': int(individual.confianza.valor),
+                            'estado': estado,
+                        }
                     print('AVANCE_WEB ' + json.dumps(avance, ensure_ascii=False), flush=True)
                 proxima_previa = perf_counter() + .55
         contador += 1

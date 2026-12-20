@@ -60,6 +60,7 @@ h3 { font-size: 1rem; }
 #archivo-visible { color: var(--atenuado); font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #archivo-visible:not(:empty) { margin-top: 4px; }
 .pantalla {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 150px;
