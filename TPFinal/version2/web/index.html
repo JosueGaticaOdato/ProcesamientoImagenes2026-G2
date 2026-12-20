@@ -71,6 +71,12 @@
             <input type="number" id="duracion" min="0.01" step="any" value="20" required>
           </label>
         </div>
+        <label for="dispositivo">Procesar con</label>
+        <select id="dispositivo" aria-describedby="ayuda-dispositivo">
+          <option value="cpu">CPU</option>
+          <option value="cuda" disabled>GPU (no disponible)</option>
+        </select>
+        <small id="ayuda-dispositivo">La GPU aparece disponible cuando PyTorch detecta CUDA.</small>
         <label class="opcion"><input type="checkbox" id="hasta-final"> Hasta el final del video</label>
         <div id="nombre-jugador-contenedor">
           <label for="nombre-jugador">Nombre del jugador <span>opcional</span></label>

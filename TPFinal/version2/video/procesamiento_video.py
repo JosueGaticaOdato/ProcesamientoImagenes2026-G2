@@ -92,6 +92,10 @@ cv2.setNumThreads(1)
 
 if __name__ == '__main__':
     opciones = parsear_opciones(VIDEO, SEGUNDO_INICIO)
+    if opciones.dispositivo == 'cuda' and not torch.cuda.is_available():
+        raise SystemExit('Se solicitó GPU, pero PyTorch no detecta CUDA en este equipo.')
+    DEVICE = ('cuda' if opciones.dispositivo == 'cuda' or
+              (opciones.dispositivo == 'auto' and torch.cuda.is_available()) else 'cpu')
     SEGUNDO_INICIO = opciones.inicio
     VIDEO = opciones.video
     MODO_INDIVIDUAL = opciones.individual

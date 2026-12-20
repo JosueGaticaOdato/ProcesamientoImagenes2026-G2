@@ -16,6 +16,8 @@ def parsear_opciones(video, segundo_inicio):
     parser.add_argument('--seleccion', nargs=2, type=float, metavar=('X', 'Y'),
                         help='Seleccionar al jugador en el primer cuadro con coordenadas relativas entre 0 y 1')
     parser.add_argument('--avance-web', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--dispositivo', choices=('auto', 'cpu', 'cuda'), default='auto',
+                        help='Dispositivo de inferencia (por defecto: GPU disponible o CPU)')
     parser.add_argument('--nombre-jugador', default='', help='Nombre opcional para el recuadro individual')
     parser.add_argument('--mostrar-caracteristicas', action='store_true',
                         help='Incluir las caracteristicas del jugador en el video individual')

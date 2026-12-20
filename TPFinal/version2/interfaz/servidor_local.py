@@ -17,6 +17,7 @@ from uuid import uuid4
 import webbrowser
 
 import cv2
+import torch
 
 
 VERSION = Path(__file__).resolve().parents[1]
@@ -35,12 +36,13 @@ class Aplicacion:
         self.entradas = {}
         self.trabajos = {}
         self.bloqueo = Lock()
+        self.gpu_disponible = torch.cuda.is_available()
         for video in sorted(PROYECTO.iterdir(), key=lambda p: (
                 p.name != 'videorecortado2.mp4', p.name != 'un_minuto.mp4', p.name.casefold())):
             if video.is_file() and video.suffix.lower() in VIDEOS:
                 self.entradas[uuid4().hex] = (video, video.name)
 
-    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual', mostrar_caracteristicas=False):
+    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual', mostrar_caracteristicas=False, dispositivo='cpu'):
         trabajo = self.trabajos[id_trabajo]
         carpeta = self.carpeta / id_trabajo
         salida = carpeta / 'video.mp4'
@@ -50,7 +52,8 @@ class Aplicacion:
             carpeta.mkdir()
             orden = [sys.executable, '-u', str(VERSION / 'main.py'), '--video', str(ruta),
                      '--inicio', str(inicio), '--segundos', str(duracion), '--avance-web',
-                     '--salida', str(salida), '--verificar-dorsales' if ocr else '--sin-ocr']
+                     '--salida', str(salida), '--dispositivo', dispositivo,
+                     '--verificar-dorsales' if ocr else '--sin-ocr']
             if modo_analisis == 'individual':
                 orden.extend(['--individual', '--nombre-jugador', nombre])
                 if mostrar_caracteristicas:
@@ -201,6 +204,8 @@ class Peticion(BaseHTTPRequestHandler):
             elif url.path == '/api/videos':
                 self.responder([{'id': clave, 'nombre': nombre}
                                 for clave, (_, nombre) in list(self.app.entradas.items())])
+            elif url.path == '/api/config':
+                self.responder({'gpu_disponible': self.app.gpu_disponible})
             elif len(partes) == 2 and partes[0] == 'video':
                 self.archivo(self.app.entradas[partes[1]][0])
             elif len(partes) == 3 and partes[:2] == ['api', 'trabajo']:
@@ -273,6 +278,9 @@ class Peticion(BaseHTTPRequestHandler):
                         or (requiere_seleccion and (punto is None or len(punto) != 2
                             or not all(isfinite(valor) and 0 <= valor < 1 for valor in punto)))):
                     raise ValueError('Revisá la duración y seleccioná un jugador para ese modo.')
+                dispositivo = datos.get('dispositivo', 'cpu')
+                if dispositivo not in ('cpu', 'cuda') or (dispositivo == 'cuda' and not self.app.gpu_disponible):
+                    raise ValueError('La GPU no está disponible en este equipo.')
                 if type(datos.get('ocr')) is not bool:
                     raise ValueError('Opciones de análisis inválidas.')
                 mostrar_caracteristicas = datos.get('mostrar_caracteristicas', False)
@@ -298,7 +306,7 @@ class Peticion(BaseHTTPRequestHandler):
                     self.app.trabajos[id_trabajo] = dict(estado='procesando', progreso=0,
                                                          mensaje='Analizando el video…', modo=modo_analisis)
                     Thread(target=self.app.procesar, args=(id_trabajo, video, inicio, duracion,
-                           punto, datos['ocr'], nombre, modo_analisis, mostrar_caracteristicas), daemon=True).start()
+                           punto, datos['ocr'], nombre, modo_analisis, mostrar_caracteristicas, dispositivo), daemon=True).start()
                 self.responder({'id': id_trabajo}, 202)
             else:
                 self.send_error(404)

@@ -15,7 +15,7 @@ class Reidentificador:
         self.device = device
         arquitectura = {'x025': osnet_x0_25, 'x10': osnet_x1_0}[variante]
         self.modelo = arquitectura(num_classes=1, pretrained=False)
-        pesos = torch.load(ruta_pesos, map_location='cpu', weights_only=True)
+        pesos = torch.load(ruta_pesos, map_location='cpu', weights_only=False)
         pesos = pesos.get('state_dict', pesos)
         pesos = {k.removeprefix('module.'): v for k, v in pesos.items()}
         pesos = {k: v for k, v in pesos.items() if not k.startswith('classifier.')}

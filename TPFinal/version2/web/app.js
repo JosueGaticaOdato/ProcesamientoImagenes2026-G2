@@ -157,6 +157,11 @@ function agregarVideo(video) {
 
 async function iniciar() {
   try {
+    const config = await (await pedir('/api/config')).json();
+    const gpu = $('dispositivo').querySelector('option[value="cuda"]');
+    gpu.disabled = !config.gpu_disponible;
+    gpu.textContent = config.gpu_disponible ? 'GPU' : 'GPU (no disponible)';
+    if (config.gpu_disponible) $('dispositivo').value = 'cuda';
     const videos = await (await pedir('/api/videos')).json();
     $('videos').replaceChildren(new Option('Elegí un video', ''));
     videos.forEach(agregarVideo);
@@ -194,7 +199,7 @@ function seleccionar(x, y) {
 
 function bloquear(ocupado) {
   estado.ocupado = ocupado;
-  for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr']) $(id).disabled = ocupado;
+  for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr', 'dispositivo']) $(id).disabled = ocupado;
   document.querySelectorAll('input[name="modo-seguimiento"]').forEach((radio) => { radio.disabled = ocupado; });
   $('duracion').disabled = ocupado || $('hasta-final').checked;
   $('linea').disabled = ocupado || Number($('linea').max) <= 0;
@@ -374,6 +379,7 @@ $('formulario').addEventListener('submit', async (e) => {
       duracion: $('hasta-final').checked ? 0 : Number($('duracion').value),
       nombre: $('nombre-jugador').value,
       ocr: $('ocr').checked,
+      dispositivo: $('dispositivo').value,
       mostrar_caracteristicas: estado.tipoAnalisis === 'individual' && $('mostrar-caracteristicas').checked,
     };
     const respuesta = await pedir('/api/analizar', {
