@@ -1,6 +1,6 @@
 """Pose auxiliar en recortes de la pista elegida y candidatos de recuperación."""
 
-from pathlib import Path
+from configuracion import RUTA_PESOS_POSE
 import warnings
 
 import cv2
@@ -10,7 +10,7 @@ from ultralytics import YOLO
 from deteccion.mascaras_pose import extraer_pose
 
 
-PESOS_POSE = Path(__file__).resolve().parents[1] / 'modelos' / 'yolo11s-pose.pt'
+PESOS_POSE = RUTA_PESOS_POSE
 
 
 def preparar_recorte(frame, deteccion, personas):

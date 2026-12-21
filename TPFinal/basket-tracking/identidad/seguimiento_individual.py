@@ -16,27 +16,19 @@ from identidad.coexistencia import Coexistencia
 from identidad.intercambio_pistas import IntercambioPistas
 from identidad.reentrada import Reentrada
 from video.movimiento_camara import trasladar_caja
+from configuracion import (
+    PESO_LAB as PESO_LAB_CONFIG,
+    SEGUNDOS_CRUCE,
+    SEGUNDOS_RESERVA_LIDER,
+    SEGUNDOS_RETORNO_MISMO_ID,
+    SEGUNDOS_ESTABILIZACION,
+    SOLAPE_LIMPIO,
+    SOLAPE_PARCIAL,
+    ESTADOS_SEGUIMIENTO,
+)
 
-
-SEGUNDOS_CRUCE = 1.5
-SOLAPE_LIMPIO = .12
-SOLAPE_PARCIAL = .35
-SEGUNDOS_RETORNO_MISMO_ID = .30
-SEGUNDOS_RESERVA_LIDER = .25
-SEGUNDOS_ESTABILIZACION = .85
-PESO_LAB = np.array([.55, 1., 1.], dtype=np.float32)
-ESTADOS = {
-    'seleccion': 'Sin identificar',
-    'visible': 'Jugador visible',
-    'solape': 'Solape parcial',
-    'cruce': 'Verificando trayectoria en el cruce',
-    'buscando': 'Buscando al jugador',
-    'confirmando': 'Confirmando reaparicion',
-    'dorsal_ambiguo': 'Dorsal ambiguo',
-    'apariencia_ambigua': 'Buscando al jugador',
-    'fuera_de_camara': 'Fuera de camara (probable)',
-    'corte': 'Buscando tras el corte',
-}
+PESO_LAB = np.asarray(PESO_LAB_CONFIG, dtype=np.float32)
+ESTADOS = ESTADOS_SEGUIMIENTO
 
 
 @dataclass

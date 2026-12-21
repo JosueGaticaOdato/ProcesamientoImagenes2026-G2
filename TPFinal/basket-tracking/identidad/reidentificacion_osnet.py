@@ -1,12 +1,12 @@
 """Extrae vectores de apariencia para reidentificar jugadores. Usa PyTorch y OSNet x0.25 con pesos MSMT17 locales; OpenCV y NumPy preparan los recortes."""
-from pathlib import Path
+from configuracion import RUTA_PESOS_OSNET
 
 import cv2
 import numpy as np
 import torch
 
 
-RUTA_PESOS = Path(__file__).resolve().parents[1].joinpath('modelos') / 'osnet_x025_msmt17.pth'
+RUTA_PESOS = RUTA_PESOS_OSNET
 
 
 class Reidentificador:

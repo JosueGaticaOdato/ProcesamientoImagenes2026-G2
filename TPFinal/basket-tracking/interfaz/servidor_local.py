@@ -19,16 +19,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import cv2
 import torch
+from configuracion import ARCHIVOS_RESULTADO, EXTENSIONES_VIDEO, MENSAJE_SIN_ESPACIO
 
 
 VERSION = Path(__file__).resolve().parents[1]
 PROYECTO = VERSION.parent
 ESTATICOS = VERSION / 'web'
-VIDEOS = {'.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.ts'}
-RESULTADOS = {'video.mp4', 'visor.mp4', 'recorrido_individual.png', 'mapa_calor_individual.png',
-              'estadisticas_individual.json', 'jugador_refinado.csv', 'trayectorias.csv', 'metricas.csv',
-              'recortes_jugador.zip'}
-ERROR_ESPACIO = 'No hay espacio suficiente en el disco para guardar el análisis.'
+VIDEOS = EXTENSIONES_VIDEO
+RESULTADOS = ARCHIVOS_RESULTADO
+ERROR_ESPACIO = MENSAJE_SIN_ESPACIO
 
 
 class Aplicacion:
