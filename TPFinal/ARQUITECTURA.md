@@ -6,14 +6,14 @@ La aplicación se inicia desde `basket-tracking/` con `python app_web.py`. La in
 
 ```text
 TPFinal/
-â”œâ”€â”€ ARQUITECTURA.md
-â””â”€â”€ basket-tracking/
-    â”œâ”€â”€ app_web.py, main.py, PIPELINE.md, README.md
-    â”œâ”€â”€ deteccion/, equipos/, identidad/, cancha/
-    â”œâ”€â”€ analitica/, video/, interfaz/, web/
-    â”œâ”€â”€ modelos/, vendor/, tests/
-    â”œâ”€â”€ botsort_jugadores.yaml, bytetrack_jugadores.yaml
-    â””â”€â”€ referencias_cancha.json, requirements*.txt
+├── ARQUITECTURA.md
+└── basket-tracking/
+    ├── app_web.py, main.py, PIPELINE.md, README.md
+    ├── deteccion/, equipos/, identidad/, cancha/
+    ├── analitica/, video/, interfaz/, web/
+    ├── modelos/, vendor/, tests/
+    ├── botsort_jugadores.yaml, bytetrack_jugadores.yaml
+    └── referencias_cancha.json, requirements*.txt
 
 Los resultados web se escriben en `TPFinal/resultados_web/`. Los videos de entrada y algunos pesos descargables se preparan localmente.
 ```
@@ -54,4 +54,3 @@ La implementaciÃ³n reside en los paquetes de la tabla. Los pesos, el YAML y el
 7. **VisualizaciÃ³n.** La web muestra cuadros preliminares durante el anÃ¡lisis y cambia al video procesado al terminar. La barra de progreso, la selecciÃ³n, los archivos y el diseÃ±o siguen el flujo existente.
 cd TPFinal/basket-tracking
 python app_web.py
-```
