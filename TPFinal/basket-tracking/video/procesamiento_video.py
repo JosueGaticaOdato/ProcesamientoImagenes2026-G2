@@ -785,7 +785,7 @@ def procesar_video():
             imagen = resaltar_jugador(frame, jugador, NOMBRE_JUGADOR, estado=ESTADOS[individual.estado],
                                       estimacion=estimacion)
             if vista_individual.id is not None:
-                agregar_mapa(imagen, vista_individual.recorrido.lienzo)
+                agregar_mapa(imagen, vista_individual.recorrido.imagen())
             if MOSTRAR_CARACTERISTICAS:
                 agregar_panel_caracteristicas(imagen, individual, NOMBRE_JUGADOR,
                                               estado_vista, jugador is not None)
@@ -862,7 +862,7 @@ def procesar_video():
     writer.release()
     if MODO_INDIVIDUAL and vista_individual:
         cv2.imwrite(str(carpeta_diagnostico / 'recorrido_individual.png'),
-                    vista_individual.recorrido.lienzo)
+                    vista_individual.recorrido.imagen())
         vista_individual.recorrido.exportar(carpeta_diagnostico, contador - inicio_exportacion)
     if contador > 0:
         cv2.imwrite(str(carpeta_diagnostico / 'ultimo_frame.jpg'), imagen)

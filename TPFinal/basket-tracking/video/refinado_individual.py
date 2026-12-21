@@ -196,7 +196,7 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
                     if punto_registrado is not None and punto_registrado[0] == i - primero:
                         posiciones_cancha[i] = punto_registrado[1]
                     imagen = resaltar_jugador(frame, vista.jugador_para_video(), nombre_jugador)
-                    agregar_mapa(imagen, vista.recorrido.lienzo)
+                    agregar_mapa(imagen, vista.recorrido.imagen())
                     writer.write(imagen)
                     if i % max(1, int(fps * 3)) == 0:
                         cv2.imwrite(str(Path(temporario) / f'frame_{i:06d}.jpg'), imagen)
@@ -209,7 +209,7 @@ def refinar_exportacion(video, salida, filas, metricas, elegido, inicio, primero
             temporal.replace(salida)
             for captura in Path(temporario).glob('*.jpg'):
                 captura.replace(carpeta / captura.name)
-        cv2.imwrite(str(carpeta / 'recorrido_individual.png'), vista.recorrido.lienzo)
+        cv2.imwrite(str(carpeta / 'recorrido_individual.png'), vista.recorrido.imagen())
         vista.recorrido.exportar(carpeta, total - primero)
         exportadas = 0
         with (carpeta / 'jugador_refinado.csv').open('w', newline='', encoding='utf-8') as archivo:

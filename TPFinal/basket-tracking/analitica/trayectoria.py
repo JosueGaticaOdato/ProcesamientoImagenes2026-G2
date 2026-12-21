@@ -12,6 +12,9 @@ class RecorridoCancha:
     lado_zona_m = 2
     pixeles_por_metro = 21
     azul_recorrido = (208, 87, 17)
+    verde_inicio = (56, 171, 29)
+    rojo_ultimo = (27, 35, 220)
+    separacion_flechas_m = 2.5
 
     def __init__(self, fps):
         self.fps = fps
@@ -61,6 +64,7 @@ class RecorridoCancha:
         self.lienzo = self.campo.copy()
         self.contiene_puntos = False
         self.cortar()
+        self.inicio_visual = None
         self.ultimo_visual = None
         self.cuadros_con_posicion = 0
         self.intervalos_medidos = 0
@@ -70,6 +74,34 @@ class RecorridoCancha:
         cv2.line(self.lienzo, (27, 364), (50, 364), self.azul_recorrido, 2, cv2.LINE_AA)
         cv2.putText(self.lienzo, 'Recorrido del jugador', (60, 369), cv2.FONT_HERSHEY_SIMPLEX,
                     .42, (220, 228, 234), 1, cv2.LINE_AA)
+        for x, color, texto in ((296, self.verde_inicio, 'Inicio'),
+                                (405, self.rojo_ultimo, 'Ultima posicion')):
+            self.marcador(self.lienzo, (x, 364), color)
+            cv2.putText(self.lienzo, texto, (x + 15, 369), cv2.FONT_HERSHEY_SIMPLEX,
+                        .42, (220, 228, 234), 1, cv2.LINE_AA)
+
+    @staticmethod
+    def marcador(imagen, centro, color):
+        cv2.circle(imagen, centro, 8, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(imagen, centro, 6, color, -1, cv2.LINE_AA)
+
+    def imagen(self):
+        """Los extremos se superponen sin dejar puntos rojos en el recorrido."""
+        salida = self.lienzo.copy()
+        if self.inicio_visual is not None:
+            self.marcador(salida, self.pixel(self.inicio_visual), self.verde_inicio)
+            self.marcador(salida, self.pixel(self.ultimo_visual), self.rojo_ultimo)
+        return salida
+
+    def flecha(self, punto, avance):
+        direccion = avance / np.linalg.norm(avance)
+        lateral = np.array([-direccion[1], direccion[0]])
+        centro = np.array(self.pixel(punto))
+        base = centro - 4 * direccion
+        vertices = [base - 7 * lateral, centro + 4 * direccion, base + 7 * lateral]
+        puntos = np.rint(np.array(vertices) * 16).astype(np.int32)
+        for color, grosor in (((255, 255, 255), 5), (self.azul_recorrido, 3)):
+            cv2.polylines(self.lienzo, [puntos], False, color, grosor, cv2.LINE_AA, shift=4)
 
     def trazar(self, a, b):
         escala = 16
@@ -83,15 +115,25 @@ class RecorridoCancha:
         """Interrumpe la medición sin perder el extremo visual del jugador."""
         self.anterior = self.salto = None
         self.frame_visual = self.posicion_visual = None
+        self.referencia_flecha = None
 
     def dibujar_posicion(self, frame, punto):
         """Une todos los puntos aceptados. Solo suaviza mediciones consecutivas."""
         self.posicion_visual = punto
+        consecutivo = self.frame_visual is not None and frame == self.frame_visual + 1
         if self.ultimo_visual is not None:
-            if self.frame_visual is not None and frame == self.frame_visual + 1:
+            if consecutivo:
                 alfa = 1 - np.exp(-1 / (.055 * self.fps))
                 punto = self.ultimo_visual + alfa * (punto - self.ultimo_visual)
             self.trazar(self.ultimo_visual, punto)
+        else:
+            self.inicio_visual = punto
+        # Usar desplazamiento neto para que el temblor de la detección no acumule flechas.
+        if not consecutivo:
+            self.referencia_flecha = punto
+        elif np.linalg.norm(punto - self.referencia_flecha) >= self.separacion_flechas_m:
+            self.flecha(punto, punto - self.ultimo_visual)
+            self.referencia_flecha = punto
         self.ultimo_visual = punto
         self.frame_visual = frame
 

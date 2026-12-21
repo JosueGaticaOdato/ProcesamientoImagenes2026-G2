@@ -196,7 +196,7 @@ class VistaIndividual:
         lateral = self.ancho_vista + 12
         self.texto(lienzo, 'Recorrido en cancha', lateral, 24, .65)
         lienzo[38:38+alto_mapa, lateral:lateral+ancho_mapa] = cv2.resize(
-            self.recorrido.lienzo, (ancho_mapa, alto_mapa), interpolation=cv2.INTER_AREA)
+            self.recorrido.imagen(), (ancho_mapa, alto_mapa), interpolation=cv2.INTER_AREA)
         estado = ('Clic en un jugador para seleccionarlo' if self.eligiendo else
                   f'Jugador {self.id}  |  ' + ('Visible' if self.seleccionado() else 'Buscando reaparicion'))
         self.texto(lienzo, estado, lateral, alto_mapa + 62)

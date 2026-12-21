@@ -54,6 +54,34 @@ class PruebasRecorrido(unittest.TestCase):
         self.r.trazar.assert_called_once()
         self.assertEqual(self.r.distancia_m, 0.)
 
+    def test_flechas_solo_en_movimiento_continuo(self):
+        self.r.flecha = Mock()
+        for frame in range(2, 30):
+            self.posicion(frame, 1.2 + .1 * (frame % 2))
+        self.r.cortar()
+        self.posicion(30, 10.)
+        self.r.observar(31, None)
+        self.posicion(32, 15.)
+        self.r.flecha.assert_not_called()
+        for paso in range(1, 13):
+            self.posicion(32 + paso, 15. - .5 * paso)
+        self.assertEqual(self.r.flecha.call_count, 2)
+        for llamada in self.r.flecha.call_args_list:
+            self.assertLess(llamada.args[1][0], 0)
+
+    def test_marcadores_no_dejan_rastro(self):
+        r = RecorridoCancha(10)
+        for frame in range(3):
+            r.observar(frame, np.array([5. + frame, 5.]))
+            imagen = r.imagen()
+            x, y = r.pixel(r.ultimo_visual)
+            np.testing.assert_array_equal(imagen[y, x], r.rojo_ultimo)
+        x, y = r.pixel((5., 5.))
+        np.testing.assert_array_equal(imagen[y, x], r.verde_inicio)
+        np.testing.assert_array_equal(imagen[y, x + 18], r.azul_recorrido)
+        r.limpiar()
+        np.testing.assert_array_equal(r.imagen(), r.lienzo)
+
     def test_linea_azul_sin_cortes(self):
         r = RecorridoCancha(30)
         r.observar(0, np.array([1., 5.]))
