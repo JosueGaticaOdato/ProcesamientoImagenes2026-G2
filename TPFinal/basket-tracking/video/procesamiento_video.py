@@ -73,7 +73,6 @@ USAR_POSE = True  # Pose ayuda a delimitar regiones del jugador individual.
 CRUCES_LARGOS = False  # Recuperación extendida solo se habilita por opción.
 MOSTRAR_VISTA_PREVIA = False  # Ejecución web headless, sin ventanas bloqueantes.
 FILTRAR_PISO_CANCHA = True  # Reduce detecciones fuera de la superficie de juego.
-DEBUG_BORDES_CANCHA = True  # Se dibuja para revisar el filtro en el video exportado.
 YOLO_IMGSZ = TAMANO_IMAGEN_YOLO  # 640 equilibra detalle y tiempo de inferencia.
 INTERVALO_OCR = INTERVALO_OCR_CUADROS  # Cada 30 cuadros limita costo en modo grupal.
 MAX_OCR_POR_TURNO = LIMITE_OCR_TURNO  # Dos candidatos acotan latencia por turno.
@@ -315,16 +314,6 @@ def procesar_video():
             cancha = cancha_estable.reshape(-1, 1, 2)
         elif plano_cercano:
             cancha = None
-        if DEBUG_BORDES_CANCHA and not vista_individual and cancha is not None and len(cancha) >= 3:
-            cancha_dibujo = np.round(cancha).astype(np.int32)
-            cv2.polylines(
-                imagen,
-                [cancha_dibujo],
-                isClosed=True,
-                color=(0, 255, 0),
-                thickness=3,
-                lineType=cv2.LINE_AA
-            )
         if cambio_plano or corte_camara:
             cache_reid.clear()
             cache_apariencia.clear()
