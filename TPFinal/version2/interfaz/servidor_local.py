@@ -15,6 +15,7 @@ from threading import Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 import webbrowser
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import cv2
 import torch
@@ -25,7 +26,8 @@ PROYECTO = VERSION.parent
 ESTATICOS = VERSION / 'web'
 VIDEOS = {'.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.ts'}
 RESULTADOS = {'video.mp4', 'visor.mp4', 'recorrido_individual.png', 'mapa_calor_individual.png',
-              'estadisticas_individual.json', 'jugador_refinado.csv', 'trayectorias.csv', 'metricas.csv'}
+              'estadisticas_individual.json', 'jugador_refinado.csv', 'trayectorias.csv', 'metricas.csv',
+              'recortes_jugador.zip'}
 ERROR_ESPACIO = 'No hay espacio suficiente en el disco para guardar el análisis.'
 
 
@@ -113,6 +115,12 @@ class Aplicacion:
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                 if conversion.returncode:
                     visor.unlink(missing_ok=True)
+            carpeta_recortes = salida.with_suffix('') / 'recortes_jugador'
+            if carpeta_recortes.is_dir():
+                archivo_recortes = salida.with_suffix('') / 'recortes_jugador.zip'
+                with ZipFile(archivo_recortes, 'w', compression=ZIP_DEFLATED) as paquete:
+                    for recorte in sorted(carpeta_recortes.glob('frame_*.jpg')):
+                        paquete.write(recorte, arcname=recorte.name)
             artefactos = {}
             for nombre in sorted(RESULTADOS):
                 archivo = carpeta / nombre if nombre in ('video.mp4', 'visor.mp4') else salida.with_suffix('') / nombre

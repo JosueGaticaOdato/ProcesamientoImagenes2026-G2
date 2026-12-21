@@ -251,6 +251,9 @@ def procesar_video():
     cancha_estable = None
     carpeta_diagnostico = Path(SALIDA).with_suffix('')
     carpeta_diagnostico.mkdir(parents=True, exist_ok=True)
+    carpeta_recortes_jugador = carpeta_diagnostico / 'recortes_jugador'
+    if MODO_INDIVIDUAL:
+        carpeta_recortes_jugador.mkdir(parents=True, exist_ok=True)
 
     contador = 0
     mostrar_vista_previa = MOSTRAR_VISTA_PREVIA and not MODO_SELECCION
@@ -679,6 +682,17 @@ def procesar_video():
                 continue
             if MODO_EQUIPO and equipo_seleccionado is not None and jugador['equipo'] != equipo_seleccionado:
                 continue
+            if MODO_INDIVIDUAL:
+                # Guardar cada observación aceptada inmediatamente. `visibles` no
+                # incluye las cajas estimadas durante una pérdida de seguimiento.
+                x1, y1, x2, y2 = map(int, map(round, jugador['box']))
+                x1, x2 = max(0, x1), min(ancho, x2)
+                y1, y2 = max(0, y1), min(alto, y2)
+                if x2 > x1 and y2 > y1:
+                    recorte = frame[y1:y2, x1:x2]
+                    ruta_recorte = carpeta_recortes_jugador / f'frame_{contador:06d}.jpg'
+                    if not cv2.imwrite(str(ruta_recorte), recorte):
+                        raise RuntimeError(f'No se pudo guardar el recorte del frame {contador}.')
             trayectorias.append({
                 'frame': contador, 'segundo_video': SEGUNDO_INICIO + contador / fps,
                 'id': jugador['jugador_id'], 'id_bytetrack': jugador['raw_id'],

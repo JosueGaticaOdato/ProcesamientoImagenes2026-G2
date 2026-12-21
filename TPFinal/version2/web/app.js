@@ -224,6 +224,7 @@ async function mostrarResultados(trabajo) {
   enlace('descargar-video', archivos['video.mp4']);
   enlace('descargar-csv', archivos['jugador_refinado.csv'] || archivos['trayectorias.csv']);
   enlace('descargar-estadisticas', archivos['estadisticas_individual.json']);
+  enlace('descargar-recortes', archivos['recortes_jugador.zip']);
   $('carpeta').textContent = trabajo.carpeta;
   for (const [id, nombre] of [['recorrido', 'recorrido_individual.png'], ['calor', 'mapa_calor_individual.png']]) {
     $(id).hidden = !archivos[nombre];
