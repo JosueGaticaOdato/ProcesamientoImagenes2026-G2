@@ -1,14 +1,8 @@
 """Dibuja cajas y rotulos de jugadores y equipos en la vista grupal. Usa OpenCV para representar anotaciones sobre cada cuadro."""
 import cv2
+from configuracion import COLOR_SIN_EQUIPO, COLORES_EQUIPOS
 
-COLOR_SIN_EQUIPO = (160, 160, 160)
-
-# Colores de los recuadros (BGR)
-COLORES = [
-    (255, 0, 0),  # Equipo A: azul
-    (0, 0, 255),  # Equipo B: rojo
-    (0, 220, 220) # Posibles arbitros: amarillo
-]
+COLORES = list(COLORES_EQUIPOS)
 
 
 def dibujar_jugador(

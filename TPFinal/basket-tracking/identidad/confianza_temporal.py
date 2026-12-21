@@ -2,12 +2,7 @@
 
 from collections import deque
 from statistics import median
-
-
-MIN_APARIENCIA = .45
-MIN_OSNET = .40
-MAX_CONTRADICCIONES = 8
-SEGUNDOS_PREDICCION = .50
+from configuracion import MAX_CONTRADICCIONES, MIN_APARIENCIA, MIN_OSNET, SEGUNDOS_PREDICCION
 
 
 class ConfianzaTemporal:

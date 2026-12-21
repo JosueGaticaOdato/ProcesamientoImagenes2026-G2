@@ -5,10 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 
-# La camiseta ya se compara por separado. Las piernas y el calzado ayudan
-# a distinguir compañeros sin depender de una sola región.
-PESOS_REGIONES = {'shorts': .40, 'short_lateral': .15, 'medias': .20, 'zapatillas': .25}
-PESOS_POSE = {'torso': .34, 'cabeza': .10, 'short': .20, 'media': .16, 'zapatilla': .20}
+from configuracion import PESOS_POSE, PESOS_REGIONES
 
 
 @dataclass(frozen=True)

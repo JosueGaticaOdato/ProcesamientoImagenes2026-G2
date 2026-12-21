@@ -1,14 +1,12 @@
 """Adaptador opcional para reconocer dorsales con PARSeq y pesos locales. Usa OpenCV para preparar imagenes y conecta con el modelo cuando sus archivos y dependencias estan disponibles."""
 
 import sys
-from pathlib import Path
-
 import cv2
 
 from deteccion.regiones_apariencia import imagen_pil
+from configuracion import RUTA_MODELOS_PARSEQ
 
-
-CARPETA_PARSEQ = Path(__file__).resolve().parents[1] / 'modelos' / 'parseq_local'
+CARPETA_PARSEQ = RUTA_MODELOS_PARSEQ
 
 
 class LectorPARSeq:

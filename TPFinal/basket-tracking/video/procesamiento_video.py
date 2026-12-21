@@ -31,64 +31,60 @@ from interfaz.vista_individual import VistaIndividual
 from interfaz.presentacion_individual import agregar_mapa, agregar_panel_caracteristicas, resaltar_jugador
 from cancha.referencias import cargar_referencias
 from identidad.reconciliacion_pistas import fila_pista
+from configuracion import (
+    CONFIANZA_TRACKING,
+    DURACION_PREDETERMINADA_SEGUNDOS,
+    HILOS_OPENCV,
+    INTERVALO_OCR_CUADROS,
+    INTERVALO_REID_CUADROS,
+    INTERVALO_SIGLIP_CUADROS,
+    MAX_OCR_POR_TURNO as LIMITE_OCR_TURNO,
+    MODELO_SIGLIP,
+    RUTA_MODELO_YOLO,
+    RUTA_TRACKER,
+    SALIDA_PREDETERMINADA,
+    SEGUNDO_INICIO_PREDETERMINADO,
+    TAMANO_IMAGEN_YOLO,
+    VIDEO_PREDETERMINADO,
+)
 
 # ==========================================
 # CONFIGURACION
 # ==========================================
 
-VIDEO = "videorecortado2.mp4"
-SEGUNDO_INICIO = 23
-SALIDA = "resultado_equipos_mejorado.mp4"
-# False permite procesar con OpenCV sin soporte de ventanas (headless).
-MOSTRAR_VISTA_PREVIA = False
-MODO_INDIVIDUAL = False
-MODO_EQUIPO = False
-MODO_SELECCION = False
-CAMARA_FIJA = False
-EXCLUIR_FRANJA_INFERIOR = None
-CALIBRACION_INDIVIDUAL = None
-SELECCION_INDIVIDUAL = None
-NOMBRE_JUGADOR = ''
-AVANCE_WEB = False
-MOSTRAR_CARACTERISTICAS = False
-FILTRAR_PISO_CANCHA = True
-# Calibrado sobre los uniformes del video_recortado: A azul, B blanco.
-UNIFORMES_AZUL_BLANCO = False
-
-# Las regiones de apariencia y OCR se extraen del frame HD original.
-YOLO_IMGSZ = 640
-USAR_OCR_DORSALES = False
-INTERVALO_OCR = 30
-MAX_OCR_POR_TURNO = 2
-INTERVALO_SIGLIP = 15
-USAR_SIGLIP = False
-CRUCES_LARGOS = False
-USAR_REID = RUTA_PESOS.is_file()
-USAR_POSE = True
-INTERVALO_REID = 10
-
-MODELO_YOLO = str(Path(__file__).resolve().parents[1].joinpath("yolo11s.pt"))
-MODELO_SIGLIP = "google/siglip-base-patch16-224"
-
-
-# Conservar detecciones debiles para la asociacion en dos etapas del tracker.
-CONFIANZA_TRACKING = 0.10
-TRACKER = str(Path(__file__).resolve().parents[1].joinpath("botsort_jugadores.yaml"))
-
-# 0 = procesar el video completo
-SEGUNDOS_PROCESAR = 12
-
-
-# ==========================================
-# DEBUGGING
-# ==========================================
-
-# Muestra los bordes de la cancha detectados en el video de salida.
-DEBUG_BORDES_CANCHA = True
+VIDEO = VIDEO_PREDETERMINADO  # La web sustituye el valor por el archivo elegido.
+SEGUNDO_INICIO = SEGUNDO_INICIO_PREDETERMINADO  # Inicio histórico usado como fallback.
+SALIDA = SALIDA_PREDETERMINADA  # La web sustituye la ruta por la carpeta de la corrida.
+MODO_INDIVIDUAL = False  # El modo se decide por solicitud web.
+MODO_EQUIPO = False  # Se activa solo al elegir seguimiento del equipo.
+MODO_SELECCION = False  # Se deriva de los modos individual/equipo al iniciar.
+CAMARA_FIJA = False  # Paneo/cortes son posibles; fija requiere elección explícita.
+EXCLUIR_FRANJA_INFERIOR = None  # No se elimina imagen sin conocer una gráfica inferior.
+CALIBRACION_INDIVIDUAL = None  # Se usan referencias conocidas salvo archivo indicado.
+SELECCION_INDIVIDUAL = None  # El clic inicial establece la identidad.
+NOMBRE_JUGADOR = ''  # Nombre vacío conserva el rótulo genérico.
+AVANCE_WEB = False  # Solo se activa para emitir cuadros de progreso a la web.
+MOSTRAR_CARACTERISTICAS = False  # Panel visual opcional apagado por defecto.
+UNIFORMES_AZUL_BLANCO = False  # La calibración es específica del partido de prueba.
+USAR_REID = RUTA_PESOS.is_file()  # Evita activar OSNet si faltan sus pesos.
+USAR_OCR_DORSALES = False  # OCR grupal apagado por su costo; individual puede activarlo.
+USAR_SIGLIP = False  # Modelo remoto pesado opt-in.
+USAR_POSE = True  # Pose ayuda a delimitar regiones del jugador individual.
+CRUCES_LARGOS = False  # Recuperación extendida solo se habilita por opción.
+MOSTRAR_VISTA_PREVIA = False  # Ejecución web headless, sin ventanas bloqueantes.
+FILTRAR_PISO_CANCHA = True  # Reduce detecciones fuera de la superficie de juego.
+YOLO_IMGSZ = TAMANO_IMAGEN_YOLO  # 640 equilibra detalle y tiempo de inferencia.
+INTERVALO_OCR = INTERVALO_OCR_CUADROS  # Cada 30 cuadros limita costo en modo grupal.
+MAX_OCR_POR_TURNO = LIMITE_OCR_TURNO  # Dos candidatos acotan latencia por turno.
+INTERVALO_SIGLIP = INTERVALO_SIGLIP_CUADROS  # Evita recalcular apariencia cada cuadro.
+INTERVALO_REID = INTERVALO_REID_CUADROS  # OSNet cada diez cuadros conserva evidencia reciente.
+MODELO_YOLO = str(RUTA_MODELO_YOLO)  # Ultralytics recibe la ruta local como texto.
+TRACKER = str(RUTA_TRACKER)  # BoT-SORT configurado para retener detecciones débiles.
+SEGUNDOS_PROCESAR = DURACION_PREDETERMINADA_SEGUNDOS  # La web lo reemplaza con duración elegida.
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # Evitar competencia entre los pools de OpenCV y PyTorch durante la inferencia.
-cv2.setNumThreads(1)
+cv2.setNumThreads(HILOS_OPENCV)
 
 if __name__ == '__main__':
     opciones = parsear_opciones(VIDEO, SEGUNDO_INICIO)
@@ -319,16 +315,6 @@ def procesar_video():
             cancha = cancha_estable.reshape(-1, 1, 2)
         elif plano_cercano:
             cancha = None
-        if DEBUG_BORDES_CANCHA and not vista_individual and cancha is not None and len(cancha) >= 3:
-            cancha_dibujo = np.round(cancha).astype(np.int32)
-            cv2.polylines(
-                imagen,
-                [cancha_dibujo],
-                isClosed=True,
-                color=(0, 255, 0),
-                thickness=3,
-                lineType=cv2.LINE_AA
-            )
         if cambio_plano or corte_camara:
             cache_reid.clear()
             cache_apariencia.clear()
