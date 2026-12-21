@@ -4,6 +4,7 @@ import numpy as np
 
 from analitica.trayectoria import RecorridoCancha
 from cancha.homografia import ProyeccionCancha
+from cancha.minimapa import CalibracionMapa
 from cancha.referencias import recuperar_calibracion
 from interfaz.presentacion_individual import resaltar_jugador
 from interfaz.ventanas_individual import crear_ventanas
@@ -13,7 +14,8 @@ class VistaIndividual:
     ventana = 'Tracking individual'
 
     def __init__(self, fps, camara_fija=False, excluir_inferior=0.,
-                 referencias=(), inicio=0., video=None, procesar_sin_vista=False, seleccion=None):
+                 referencias=(), inicio=0., video=None, procesar_sin_vista=False, seleccion=None,
+                 mapa_auxiliar=True):
         self.id = None
         self.pista = None
         self.fps = fps
@@ -32,6 +34,8 @@ class VistaIndividual:
         self.inicio = inicio
         self.video = video
         self.anclajes = tuple(referencias)
+        perfil = self.anclajes[0].get('minimapa') if self.anclajes else None
+        self.mapa = CalibracionMapa(perfil) if perfil and mapa_auxiliar and not camara_fija else None
         self.referencias = iter(self.anclajes)
         self.referencia = next(self.referencias, None)
         self.proximo_intento_calibracion = 0
@@ -233,6 +237,8 @@ class VistaIndividual:
         if cambio_de_plano:
             self.ultima_observacion = None
             self.recorrido.cortar()
+            if self.mapa:
+                self.mapa.ultimo_corte = self.inicio + indice / self.fps
         if jugador is not None:
             if not jugador.get('ocluido'):
                 self.ultima_observacion = (indice, jugador)
@@ -259,7 +265,22 @@ class VistaIndividual:
                                                                calibracion)
         elif jugador is not None:
             self.mensaje = 'Solape parcial. Recorrido en pausa.'
-        self.recorrido.observar(indice, punto)
+        # Mantener una misma perspectiva visual durante todo el paneo.
+        # La asociación y las estadísticas siguen recibiendo el punto original.
+        visual = None
+        segundo = self.inicio + indice / self.fps
+        paneo = self.mapa is not None and self.mapa.en_paneo(segundo)
+        if (self.mapa and not self.plano_cercano and jugador is not None
+                and not jugador.get('ocluido') and (punto is None or paneo)):
+            previo = self.recorrido.frame_visual
+            dt = (indice - previo) / self.fps if previo is not None else 0.
+            visual = self.mapa.proyectar(segundo, jugador['box'], self.frame.shape,
+                                         calibracion, self.recorrido.posicion_visual, dt)
+        # Si un paso del paneo falla el control de velocidad, esperar al siguiente
+        # en lugar de alternar entre dos homografías con distinto error de ajuste.
+        self.recorrido.observar(indice, punto, dibujar=not paneo and visual is None)
+        if visual is not None:
+            self.recorrido.dibujar_posicion(indice, visual)
         return punto
 
     def cerrar(self):

@@ -66,6 +66,8 @@ Cada corrida crea una carpeta en `TPFinal/resultados_web/`. Según el modo y las
 
 La web permite reproducir o descargar el video, descargar tablas/estadísticas y guardar las imágenes de recorrido y calor cuando se generaron.
 
+El minimapa une las posiciones del mismo jugador con una línea azul continua. Si el jugador queda oculto, la recta que une su última posición con la siguiente representa una aproximación. En el partido de prueba, el dibujo usa referencias adicionales del paneo entre los segundos 20 y 25 y excluye el rectángulo del marcador. Las métricas y el mapa de calor usan exclusivamente las posiciones aceptadas por la calibración original.
+
 ## Problemas comunes
 
 - **No se abre el video:** verificá que el archivo tenga un formato compatible y que el servidor siga activo. La página admite MP4, MKV, MOV, AVI, WebM, M4V y TS.

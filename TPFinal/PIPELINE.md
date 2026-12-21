@@ -46,6 +46,7 @@ flowchart TD
 3. Para las detecciones válidas se calculan uniformes y descriptores de apariencia. En el modo individual se usan además pose, OCR y OSNet según sus opciones y disponibilidad.
 4. Los módulos de `identidad/` deciden continuidad o recuperación. Si la evidencia es insuficiente, el estado queda en búsqueda y no se añade una posición falsa al recorrido.
 5. En modo individual, `VistaIndividual` calibra/actualiza la homografía y `RecorridoCancha` acumula observaciones métricas válidas.
+   Para el dibujo, `cancha/minimapa.py` lee el perfil opcional `minimapa` de la primera referencia del video. Cada ancla indica el segundo, el sector y cuatro puntos en la resolución del perfil. Durante el paneo se interpolan las proyecciones de cuatro marcas comunes entre anclas separadas por un segundo como máximo. Fuera del paneo se admite una extensión limitada de la zona calibrada si hay una posición reciente y el desplazamiento es compatible. La selección de cámara fija o de una franja inferior explícita desactiva este complemento en el procesamiento principal.
 6. El render se escribe en MP4 y los diagnósticos tabulares se guardan junto a la salida. La interfaz web presenta los artefactos de esa corrida.
 
 ## Dependencias del pipeline

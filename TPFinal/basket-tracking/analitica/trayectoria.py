@@ -1,4 +1,4 @@
-"""Acumula posiciones proyectadas sobre la cancha y representa los segmentos observados. Usa NumPy y OpenCV para mantener datos, dibujar el recorrido y generar salidas JSON y mapas de calor."""
+"""Mide posiciones observadas y suaviza solo el trazado visual en la cancha."""
 import json
 
 import cv2
@@ -60,15 +60,15 @@ class RecorridoCancha:
     def limpiar(self):
         self.lienzo = self.campo.copy()
         self.contiene_puntos = False
-        self.anterior = None
-        self.salto = None
+        self.cortar()
+        self.ultimo_visual = None
         self.cuadros_con_posicion = 0
         self.intervalos_medidos = 0
         self.distancia_m = 0.
         self.ocupacion = np.zeros((8, 14), dtype=np.int64)
         self.densidad = np.zeros(self.campo.shape[:2], dtype=np.float32)
         cv2.line(self.lienzo, (27, 364), (50, 364), self.azul_recorrido, 2, cv2.LINE_AA)
-        cv2.putText(self.lienzo, 'Recorrido observado', (60, 369), cv2.FONT_HERSHEY_SIMPLEX,
+        cv2.putText(self.lienzo, 'Recorrido del jugador', (60, 369), cv2.FONT_HERSHEY_SIMPLEX,
                     .42, (220, 228, 234), 1, cv2.LINE_AA)
 
     def trazar(self, a, b):
@@ -80,9 +80,22 @@ class RecorridoCancha:
             cv2.line(self.lienzo, *puntos, self.azul_recorrido, 2, cv2.LINE_AA, shift=4)
 
     def cortar(self):
+        """Interrumpe la medición sin perder el extremo visual del jugador."""
         self.anterior = self.salto = None
+        self.frame_visual = self.posicion_visual = None
 
-    def observar(self, frame, punto):
+    def dibujar_posicion(self, frame, punto):
+        """Une todos los puntos aceptados. Solo suaviza mediciones consecutivas."""
+        self.posicion_visual = punto
+        if self.ultimo_visual is not None:
+            if self.frame_visual is not None and frame == self.frame_visual + 1:
+                alfa = 1 - np.exp(-1 / (.055 * self.fps))
+                punto = self.ultimo_visual + alfa * (punto - self.ultimo_visual)
+            self.trazar(self.ultimo_visual, punto)
+        self.ultimo_visual = punto
+        self.frame_visual = frame
+
+    def observar(self, frame, punto, *, dibujar=True):
         """Acumula una posición proyectada y mide solo intervalos consecutivos."""
         if punto is None:
             self.anterior = self.salto = None
@@ -91,15 +104,16 @@ class RecorridoCancha:
             anterior_frame, anterior = self.anterior
             distancia = np.linalg.norm(punto - anterior)
             if distancia > .22 + 9 * (frame - anterior_frame) / self.fps:
-                # Exigir dos mediciones compatibles en el nuevo lugar y cortar la linea.
+                # Exigir dos mediciones compatibles en el nuevo lugar antes de retomar la medición.
                 if self.salto is None or np.linalg.norm(punto - self.salto) > .22 + 9 / self.fps:
                     self.salto = punto
                     return
-                self.anterior = None
+                self.cortar()
             elif frame == anterior_frame + 1:
-                self.trazar(anterior, punto)
                 self.intervalos_medidos += 1
                 self.distancia_m += float(distancia)
+        if dibujar:
+            self.dibujar_posicion(frame, punto)
         self.contiene_puntos = True
         self.cuadros_con_posicion += 1
         alto, ancho = self.ocupacion.shape

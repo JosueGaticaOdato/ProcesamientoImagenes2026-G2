@@ -227,6 +227,7 @@ def procesar_video():
             if excluir is None:
                 excluir = .15 if referencias and CALIBRACION_INDIVIDUAL is None else 0.
             vista_individual = VistaIndividual(fps, camara_fija=CAMARA_FIJA,
+                                              mapa_auxiliar=EXCLUIR_FRANJA_INFERIOR is None,
                                               excluir_inferior=excluir, referencias=referencias,
                                               inicio=SEGUNDO_INICIO, video=VIDEO,
                                               procesar_sin_vista=True, seleccion=SELECCION_INDIVIDUAL)
