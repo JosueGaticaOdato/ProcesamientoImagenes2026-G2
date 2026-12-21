@@ -174,6 +174,7 @@ async function iniciar() {
       if (video && duracion > 0 && Number.isFinite(duracion)) $('duracion').value = duracion;
       if (video && parametros.has('ocr')) $('ocr').checked = parametros.get('ocr') === '1';
       await elegirVideo(video && Number.isFinite(inicio) && inicio >= 0 ? inicio : 0);
+      actualizarModoAnalisis();
       const x = Number(parametros.get('x'));
       const y = Number(parametros.get('y'));
       if (video && parametros.has('x') && parametros.has('y') && x >= 0 && x < 1 && y >= 0 && y < 1) {
@@ -199,7 +200,8 @@ function seleccionar(x, y) {
 
 function bloquear(ocupado) {
   estado.ocupado = ocupado;
-  for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr', 'dispositivo']) $(id).disabled = ocupado;
+  for (const id of ['videos', 'carga', 'inicio', 'hasta-final', 'nombre-jugador', 'ocr', 'dispositivo',
+    'mostrar-caracteristicas']) $(id).disabled = ocupado;
   document.querySelectorAll('input[name="modo-seguimiento"]').forEach((radio) => { radio.disabled = ocupado; });
   $('duracion').disabled = ocupado || $('hasta-final').checked;
   $('linea').disabled = ocupado || Number($('linea').max) <= 0;
@@ -225,6 +227,7 @@ async function mostrarResultados(trabajo) {
   enlace('descargar-csv', archivos['jugador_refinado.csv'] || archivos['trayectorias.csv']);
   enlace('descargar-estadisticas', archivos['estadisticas_individual.json']);
   enlace('descargar-recortes', archivos['recortes_jugador.zip']);
+  enlace('descargar-log', archivos['proceso.log']);
   $('carpeta').textContent = trabajo.carpeta;
   for (const [id, nombre] of [['recorrido', 'recorrido_individual.png'], ['calor', 'mapa_calor_individual.png']]) {
     $(id).hidden = !archivos[nombre];

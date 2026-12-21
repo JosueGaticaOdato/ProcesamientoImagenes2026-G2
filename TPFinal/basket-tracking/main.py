@@ -1,9 +1,10 @@
-"""Punto de entrada de consola. Python ejecuta el coordinador de procesamiento de video ubicado en video/procesamiento_video.py."""
-import sys
-from runpy import run_module
+"""Punto de entrada desde la raiz del proyecto. Usa pathlib y runpy para localizar y ejecutar el coordinador de video dentro de version2/."""
 
-if __name__ == "__main__":
-    run_module("video.procesamiento_video", run_name="__main__")
-else:
-    from video import procesamiento_video
-    sys.modules[__name__] = procesamiento_video
+from pathlib import Path
+from runpy import run_module
+import sys
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent / 'version2'))
+    run_module('video.procesamiento_video', run_name='__main__')

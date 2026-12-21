@@ -1,4 +1,4 @@
-# Pipeline de basket-tracking
+# Pipeline de Basket Tracking
 
 Este documento describe el recorrido implementado en esta carpeta, desde la elección del video hasta los resultados. Distingue la interfaz de entrada de los pasos comunes de procesamiento. Las tecnologías listadas son las que aparecen en las dependencias o en el código activo del proyecto.
 
@@ -27,7 +27,7 @@ flowchart TD
 
 | Paso | Qué hace el proyecto | Archivos utilizados | Tecnologías efectivamente usadas |
 |---|---|---|---|
-| 1. Entrada y configuración | Recibe el video, segundo inicial, duración, destino y modo (`individual`, `equipo` o todos). Puede iniciar desde consola, ventana de escritorio o web. | `main.py`, `video/opciones.py`, `app_web.py`, `interfaz/servidor_local.py`, `interfaz/configuracion_escritorio.py`, `interfaz/ventanas_individual.py`, `web/index.html`, `web/app.js`, `web/estilos.css` | Python y `argparse`; Tkinter y OpenCV para la selección de escritorio; servidor HTTP local de la biblioteca estándar, HTML, CSS y JavaScript para la web. |
+| 1. Entrada y configuración | Recibe el video, segundo inicial, duración, destino, modo (`individual`, `equipo` o todos) y opciones del procesamiento desde la interfaz web. | `basket-tracking/app_web.py`, `basket-tracking/video/opciones.py`, `basket-tracking/interfaz/servidor_local.py`, `basket-tracking/web/index.html`, `basket-tracking/web/app.js`, `basket-tracking/web/estilos.css` | Python y `argparse`; servidor HTTP local de la biblioteca estándar, HTML, CSS y JavaScript. |
 | 2. Lectura y preparación | Abre el video, obtiene FPS, tamaño y cuadros del tramo, y prepara el MP4 de salida. | `video/procesamiento_video.py`, `video/opciones.py` | OpenCV (`VideoCapture`, `VideoWriter`), NumPy y PyTorch para seleccionar CPU/GPU. |
 | 3. Detección de personas | Encuentra jugadores por cuadro y filtra detecciones por geometría y posición. | `deteccion/jugadores.py`, `yolo11s.pt` | YOLO11s mediante Ultralytics y PyTorch; OpenCV y NumPy para las cajas y filtros. |
 | 4. Pistas locales | Conecta detecciones entre cuadros y produce IDs de tracker. | `deteccion/jugadores.py`, `botsort_jugadores.yaml` (configuración activa), `bytetrack_jugadores.yaml` (alternativa) | BoT-SORT de Ultralytics; compensación de cámara y ReID configurados en YAML. |

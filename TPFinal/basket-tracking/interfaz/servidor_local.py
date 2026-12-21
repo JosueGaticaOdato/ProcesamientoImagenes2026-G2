@@ -44,7 +44,8 @@ class Aplicacion:
             if video.is_file() and video.suffix.lower() in VIDEOS:
                 self.entradas[uuid4().hex] = (video, video.name)
 
-    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual', mostrar_caracteristicas=False, dispositivo='cpu'):
+    def procesar(self, id_trabajo, ruta, inicio, duracion, punto, ocr, nombre='', modo_analisis='individual',
+                 mostrar_caracteristicas=False, dispositivo='cpu', opciones=None):
         trabajo = self.trabajos[id_trabajo]
         carpeta = self.carpeta / id_trabajo
         salida = carpeta / 'video.mp4'
@@ -52,6 +53,7 @@ class Aplicacion:
             if shutil.disk_usage(self.carpeta).free == 0:
                 raise RuntimeError(ERROR_ESPACIO)
             carpeta.mkdir()
+            opciones = opciones or {}
             orden = [sys.executable, '-u', str(VERSION / 'main.py'), '--video', str(ruta),
                      '--inicio', str(inicio), '--segundos', str(duracion), '--avance-web',
                      '--salida', str(salida), '--dispositivo', dispositivo,
@@ -64,10 +66,10 @@ class Aplicacion:
                 orden.append('--equipo')
             if punto is not None:
                 orden.extend(['--seleccion', *map(str, punto)])
-            if (modo_analisis == 'individual'
-                    and (VERSION / 'modelos/osnet_x025_msmt17.pth').is_file()):
+            if modo_analisis == 'individual' and (VERSION / 'modelos/osnet_x025_msmt17.pth').is_file():
                 orden.append('--cruces-largos')
             ambiente = dict(os.environ, PYTHONIOENCODING='utf-8', OMP_NUM_THREADS=os.environ.get('OMP_NUM_THREADS', '3'))
+            print(f"\\n[web:{id_trabajo}] Iniciando: {' '.join(orden)}", flush=True)
             with (carpeta / 'proceso.log').open('w', encoding='utf-8') as log, subprocess.Popen(
                 orden, cwd=PROYECTO, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding='utf-8', errors='replace',
@@ -87,6 +89,7 @@ class Aplicacion:
                             if previa['total']:
                                 trabajo['progreso'] = min(82, round(82 * (previa['frame'] + 1) / previa['total']))
                             continue
+                        print(f'[web:{id_trabajo}] {linea.rstrip()}', flush=True)
                         log.write(linea)
                         avance = re.search(r'Frames procesados: (\d+) / (\d+)', linea)
                         if avance and int(avance[2]):
@@ -126,11 +129,16 @@ class Aplicacion:
                 archivo = carpeta / nombre if nombre in ('video.mp4', 'visor.mp4') else salida.with_suffix('') / nombre
                 if archivo.is_file():
                     artefactos[nombre] = f'/resultado/{id_trabajo}/{nombre}'
+            proceso_log = carpeta / 'proceso.log'
+            if proceso_log.is_file():
+                artefactos['proceso.log'] = f'/resultado/{id_trabajo}/proceso.log'
             trabajo.update(estado='listo', progreso=100, mensaje='Análisis listo', archivos=artefactos,
                            carpeta=str(carpeta))
+            print(f'[web:{id_trabajo}] Análisis finalizado. Resultados: {carpeta}', flush=True)
         except (OSError, RuntimeError) as error:
             mensaje = ERROR_ESPACIO if getattr(error, 'errno', None) == 28 else str(error)
             trabajo.update(estado='error', mensaje=mensaje)
+            print(f'[web:{id_trabajo}] ERROR: {mensaje}', flush=True)
         finally:
             trabajo.pop('previa', None)
 
@@ -250,7 +258,8 @@ class Peticion(BaseHTTPRequestHandler):
                 finally:
                     captura.release()
             elif (len(partes) == 3 and partes[0] == 'resultado'
-                  and re.fullmatch('[a-f0-9]{32}', partes[1]) and partes[2] in RESULTADOS):
+                  and re.fullmatch('[a-f0-9]{32}', partes[1])
+                  and (partes[2] in RESULTADOS or partes[2] == 'proceso.log')):
                 carpeta = self.app.carpeta / partes[1]
                 nombre = partes[2]
                 self.archivo((carpeta if nombre in ('video.mp4', 'visor.mp4') else carpeta / 'video') / nombre)
@@ -291,6 +300,7 @@ class Peticion(BaseHTTPRequestHandler):
                     raise ValueError('La GPU no está disponible en este equipo.')
                 if type(datos.get('ocr')) is not bool:
                     raise ValueError('Opciones de análisis inválidas.')
+                opciones = {}
                 mostrar_caracteristicas = datos.get('mostrar_caracteristicas', False)
                 if type(mostrar_caracteristicas) is not bool or (mostrar_caracteristicas and modo_analisis != 'individual'):
                     raise ValueError('El panel de características solo está disponible para Un jugador.')
@@ -314,7 +324,8 @@ class Peticion(BaseHTTPRequestHandler):
                     self.app.trabajos[id_trabajo] = dict(estado='procesando', progreso=0,
                                                          mensaje='Analizando el video…', modo=modo_analisis)
                     Thread(target=self.app.procesar, args=(id_trabajo, video, inicio, duracion,
-                           punto, datos['ocr'], nombre, modo_analisis, mostrar_caracteristicas, dispositivo), daemon=True).start()
+                           punto, datos['ocr'], nombre, modo_analisis, mostrar_caracteristicas,
+                           dispositivo, opciones), daemon=True).start()
                 self.responder({'id': id_trabajo}, 202)
             else:
                 self.send_error(404)

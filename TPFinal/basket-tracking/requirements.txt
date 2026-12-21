@@ -9,3 +9,7 @@ torch>=2.0
 torchvision
 ultralytics
 lap>=0.5.12
+
+easyocr
+transformers
+umap-learn
