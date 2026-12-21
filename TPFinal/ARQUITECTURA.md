@@ -6,22 +6,18 @@ La aplicación principal vive en `version2/`. Desde la raíz se puede ejecutar c
 
 ```text
 TPFinal/
+├── main.py                                        entrada de consola desde la raíz
 ├── ARQUITECTURA.md
-├── main.py                                       entrada de consola desde la raíz
-├── version2/
-│   ├── main.py, app_web.py, refinar_individual.py   entradas compatibles
-│   ├── deteccion/                                 personas, regiones, lector y consenso de dorsal
-│   ├── equipos/                                   aprendizaje y clasificación de uniformes
-│   ├── identidad/                                 tracking, OSNet, cruces y recuperación de dorsal
-│   ├── cancha/                                    piso, referencias y homografía
-│   ├── analitica/                                 trayectoria, estadísticas y calor
-│   ├── video/                                     opciones, bucle, cámara, refinado y exportación
-│   ├── interfaz/                                  HTTP local, escritorio y presentación
-│   ├── web/                                       HTML, CSS y JavaScript existentes
-│   ├── modelos/, vendor/                          pesos OSNet y código de terceros
-│   ├── botsort_jugadores.yaml, bytetrack_jugadores.yaml, referencias_cancha.json
-│   └── requirements.txt, requirements-opcionales.txt
-└── resultados_web/                                salidas por corrida, generadas localmente
+└── version2/
+    ├── main.py, app_web.py, refinar_individual.py  entradas compatibles
+    ├── deteccion/, equipos/, identidad/, cancha/   detección y análisis visual
+    ├── analitica/, video/, interfaz/, web/         métricas, flujo y presentación
+    ├── modelos/, vendor/, tests/                   modelos, código auxiliar y pruebas
+    ├── botsort_jugadores.yaml, bytetrack_jugadores.yaml
+    ├── referencias_cancha.json
+    └── requirements.txt, requirements-opcionales.txt
+
+Los resultados web se escriben en `TPFinal/resultados_web/` y los videos de entrada, pesos descargables y resultados no versionados dependen del `.gitignore`.
 ```
 
 La implementación reside en los paquetes de la tabla. Los pesos, el YAML y el JSON de calibración conservan sus rutas.
@@ -36,7 +32,7 @@ La implementación reside en los paquetes de la tabla. Los pesos, el YAML y el J
 | Consenso de dorsal | [deteccion/consenso_dorsales.py](version2/deteccion/consenso_dorsales.py), `ControlDorsales.registrar`, `confirmado`, `elegir` | Votos separados temporalmente, caducidad de lecturas y presupuesto de OCR por turno. |
 | Apariencia regional y cabeza | [deteccion/regiones_apariencia.py](version2/deteccion/regiones_apariencia.py), `recortes_persona`, `descriptor_rapido`, `recortes_inferiores`, `similitud_inferior` | Recortes proporcionales de cuerpo, cabeza, torso, short, medias y zapatillas. Los descriptores rápidos usan color y textura. El recorte de cabeza aporta una señal de apariencia. En la aplicación actual no hay detección de rostros, puntos faciales ni reconocimiento facial biométrico. |
 | Uniformes e identificación de equipos | [equipos/aprendizaje_video.py](version2/equipos/aprendizaje_video.py), `aprender_uniformes_video`; [equipos/uniformes.py](version2/equipos/uniformes.py), `color_central`, `UniformesVideo.aprender`, `clasificar` | Muestreo de camisetas en cajas separadas, mediana de color CIELAB y K-means de OpenCV con dos grupos. La distancia a los centros y su margen determinan la asignación o el estado desconocido. |
-| Uniformes calibrados y modo SigLIP | [equipos/uniformes_partido.py](version2/equipos/uniformes_partido.py), `clasificar_uniforme_azul_blanco`, `uniforme_blanco_central`; [equipos/clasificacion_siglip.py](version2/equipos/clasificacion_siglip.py), `obtener_histograma_hsv`, `obtener_caracteristicas`, `aprender_equipos`, `clasificar_rapido`, `clasificar_camiseta` | Reglas HSV opcionales del partido original. SigLIP Base Patch16-224, de Transformers y PyTorch, puede aportar vectores de camiseta con `--siglip`. El aprendizaje alternativo con UMAP y K-means permanece en el código. El bucle principal de esta versión asigna equipos mediante CIELAB o las reglas HSV del partido. |
+| Uniformes calibrados y modo SigLIP | [equipos/uniformes_partido.py](version2/equipos/uniformes_partido.py), `clasificar_uniforme_azul_blanco`, `uniforme_blanco_central`; [equipos/clasificacion_siglip.py](version2/equipos/clasificacion_siglip.py), funciones de características y clasificación | Reglas HSV opcionales del partido original. SigLIP Base Patch16-224, de Transformers y PyTorch, se activa con `--siglip`. El flujo normal asigna equipos mediante CIELAB o las reglas HSV del partido; UMAP/K-means queda como alternativa de código. |
 | Tracking de identidades | [identidad/seguimiento_jugadores.py](version2/identidad/seguimiento_jugadores.py), `SeguimientoJugadores.actualizar`, `costo` | Asignación lineal de SciPy `linear_sum_assignment` sobre costos de movimiento, IoU, uniforme, dorsal y apariencia. Distingue el ID lógico del ID local de BoT-SORT. El modo individual usa las mismas reglas y filtra la identidad seleccionada para presentarla y calcular sus métricas. |
 | Reidentificación y recuperación de ID | [identidad/reidentificacion_osnet.py](version2/identidad/reidentificacion_osnet.py), `Reidentificador.extraer`; [identidad/seguimiento_jugadores.py](version2/identidad/seguimiento_jugadores.py), `similitud_reid`, `costo_reidentificacion`, `recuperar` | OSNet x0.25 con pesos MSMT17 extrae vectores de 512 componentes. PyTorch normaliza los vectores. El tracker compara galerías, similitud de regiones y dorsal para recuperar una identidad reservada. |
 | Recuperación en el refinado | [identidad/recuperacion_dorsal.py](version2/identidad/recuperacion_dorsal.py), `observaciones_refinadas`, `recuperar_por_dorsal`; [identidad/reconciliacion_pistas.py](version2/identidad/reconciliacion_pistas.py), `resolver_cruces`, `reanudar_desde_dorsal` | Consenso OCR por tramo y reconciliación de pistas locales mediante movimiento, equipo, apariencia y, si está disponible, OSNet. |
@@ -58,16 +54,5 @@ La implementación reside en los paquetes de la tabla. Los pesos, el YAML y el J
 5. **Proyección y acumulación.** La vista individual calibra o actualiza la homografía. Cuando hay una posición válida del elegido, `RecorridoCancha` acumula la trayectoria, la distancia y la permanencia. La ausencia de una posición interrumpe el segmento.
 6. **Exportación y refinado.** La primera pasada produce el MP4, CSV y resultados individuales. El refinador revisa las pistas y los dorsales y resuelve tramos con los mecanismos de identidad existentes. Reexporta cuando corresponde según los controles existentes de identidad y mejora. El servidor ofrece video, recorrido, mapa de calor, CSV y estadísticas.
 7. **Visualización.** La web muestra cuadros preliminares durante el análisis y cambia al video procesado al terminar. La barra de progreso, la selección, los archivos y el diseño siguen el flujo existente.
-
-## Dependencias y comprobación
-
-En el análisis individual con lectura de dorsales activada, [deteccion/lector_dorsal.py](version2/deteccion/lector_dorsal.py) intenta EasyOCR primero. Si no obtiene una lectura válida y están disponibles los pesos locales, [deteccion/lector_parseq.py](version2/deteccion/lector_parseq.py) usa PARSeq entrenado para dorsales de SoccerNet. Exige el mismo número en el torso completo y en un recorte central, con un umbral de 0,95 en ambos. El consenso temporal existente sigue exigiendo varias lecturas antes de confirmar una identidad.
-
-Las dependencias base están en [requirements.txt](version2/requirements.txt). EasyOCR, Transformers y UMAP están en [requirements-opcionales.txt](version2/requirements-opcionales.txt). Los CSV separan el cuadro relativo del segundo absoluto del video original.
-
-En la reorganización pasaron las 109 pruebas existentes antes y después. Se probó el modo grupal por consola y se procesaron desde la web los 600 cuadros del caso del 7, desde el segundo 5 y con duración de 20 s. El MP4, ambos mapas y el JSON coincidieron byte por byte con la referencia. Los cuadros, IDs de pista y coordenadas de las 160 cajas seleccionadas también coincidieron.
-
-```powershell
-python version2/main.py --help
 python version2/app_web.py --sin-abrir
 ```

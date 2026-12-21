@@ -13,12 +13,6 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Para habilitar OCR, SigLIP y el aprendizaje automático de uniformes, instalar también las dependencias opcionales:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-opcionales.txt
-```
-
 Las dependencias indican los paquetes necesarios; no constituyen un entorno bloqueado a versiones exactas. La instalación de PyTorch debe ser compatible con el equipo si se desea usar GPU.
 
 ## Video de entrada
@@ -47,16 +41,18 @@ Hasta el final, desde el segundo 23:
 .\.venv\Scripts\python.exe main.py --inicio 23 --segundos 0 --salida resultado_completo.mp4
 ```
 
-El detector principal usa los pesos oficiales `yolo11s.pt`. Preparalos localmente
-en `version2/`. Los pesos de OSNet están en `modelos/osnet_x025_msmt17.pth` y su
-arquitectura y licencia en `vendor/`. EasyOCR y SigLIP pueden descargar sus modelos
-al utilizarse por primera vez.
+El detector principal usa los pesos oficiales `yolo11s.pt`, que deben estar en
+esta carpeta. Los pesos de OSNet están en `modelos/osnet_x025_msmt17.pth` y su
+arquitectura y licencia en `vendor/`. El modelo auxiliar de pose se busca en
+`modelos/yolo11s-pose.pt`. EasyOCR, SigLIP y PARSeq son opcionales: EasyOCR y
+SigLIP pueden descargar modelos al primer uso; PARSeq solo se carga si están
+disponibles sus archivos locales bajo `modelos/parseq_local/`.
 
 ## Seguimiento individual interactivo
 
 ### Postura y color del piso
 
-En el modo individual, la web y la consola usan los [pesos oficiales YOLO11s-Pose](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-pose.pt) en `modelos/yolo11s-pose.pt`. Para comparar con la extracción clásica, agregá `--sin-pose` al comando de seguimiento. El modelo auxiliar requiere tiempo de inferencia adicional, especialmente en CPU.
+En modo individual, el programa intenta cargar el modelo de pose local. Para comparar con las regiones fijas, agregá `--sin-pose`; si no están los pesos, continúa sin pose. El modelo auxiliar requiere tiempo de inferencia adicional, especialmente en CPU.
 
 1. En el clic se obtiene una referencia. Durante la continuidad se muestrea al elegido cada tres cuadros y en los turnos de OCR y OSNet. Durante la búsqueda se procesan también candidatos compatibles. Si hay dos esqueletos igualmente plausibles dentro del recorte, se descarta la pose.
 2. Las articulaciones delimitan el torso, la cabeza y, por separado, el short, la media y el calzado de cada lado. La zona del calzado es una estimación alrededor del tobillo. Los píxeles compartidos con otra caja se excluyen. La confianza de los puntos y el área visible determinan la calidad de cada región.
@@ -266,4 +262,7 @@ el apoyo estimado está fuera del contorno.
 
 ## Archivos versionados
 
-El repositorio incluye los módulos de ejecución, la interfaz, la configuración, el modelo OSNet y la documentación de arquitectura. Los videos, los resultados generados y los materiales de evaluación y defensa se mantienen localmente.
+El repositorio incluye los módulos de ejecución, la interfaz, la configuración,
+el modelo OSNet y la documentación de arquitectura. Los videos de entrada,
+resultados generados y pesos descargables se excluyen mediante reglas de
+`.gitignore`; por eso puede ser necesario preparar esos archivos localmente.
