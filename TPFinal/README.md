@@ -2,6 +2,8 @@
 
 Proyecto para detectar y seguir jugadores en videos de básquet. Permite analizar un jugador, un equipo o todos los jugadores, y generar videos y estadísticas del seguimiento.
 
+[Presentacion](https://docs.google.com/presentation/d/1kUEamAsxP86Y_uUGr52oa9DaLWnkoz7AdmxLd0eN2wU/edit?usp=sharing)
+
 ## Iniciar
 
 Desde la carpeta `TPFinal/basket-tracking`, ejecutá:
